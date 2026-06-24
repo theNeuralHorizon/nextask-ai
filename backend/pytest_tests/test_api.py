@@ -220,5 +220,68 @@ def test_set_api_key_updates_health_and_config():
     assert config_resp.json()["features"]["gmail_triage"] is True
 
 
+def test_chat_history_formatting_and_alternation():
+    """
+    Verify that the chat history formatting logic correctly alternates
+    roles (user/model), merges consecutive roles, and starts with 'user'.
+    """
+    from unittest.mock import MagicMock
+    import store
+    import main
+    from main import app, get_gemini_client
+    
+    # 1. Clear chat history and set up custom sequence
+    store._chat_history.clear()
+    
+    # Pre-seed history with: assistant, assistant, user, user, assistant, user
+    store.append_chat("assistant", "Welcome 1")
+    store.append_chat("assistant", "Welcome 2")
+    store.append_chat("user", "Hello 1")
+    store.append_chat("user", "Hello 2")
+    store.append_chat("assistant", "Response 1")
+    store.append_chat("user", "Hello 3")
+    
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "Mocked AI Response"
+    mock_client.models.generate_content.return_value = mock_response
+    
+    # Use FastAPI dependency overrides and set the API key global variable
+    app.dependency_overrides[get_gemini_client] = lambda: mock_client
+    old_key = main._user_api_key
+    main._user_api_key = "AIzaSyTestKey12345"
+    
+    try:
+        response = client.post("/api/chat", json={"message": "Hello 4"})
+        assert response.status_code == 200
+        assert response.json()["response"] == "Mocked AI Response"
+        
+        # Verify how generate_content was called
+        assert mock_client.models.generate_content.called
+        call_kwargs = mock_client.models.generate_content.call_args[1]
+        contents = call_kwargs["contents"]
+        
+        # Expected sequence:
+        # - The leading "assistant" turns are skipped because they map to "model" and first must be "user".
+        # - "Hello 1" and "Hello 2" (both "user") are merged to "Hello 1\nHello 2".
+        # - "Response 1" ("assistant" -> "model") is added.
+        # - "Hello 3" and the new "Hello 4" are merged to "Hello 3\nHello 4".
+        
+        assert len(contents) == 3
+        assert contents[0].role == "user"
+        assert contents[0].parts[0].text == "Hello 1\nHello 2"
+        
+        assert contents[1].role == "model"
+        assert contents[1].parts[0].text == "Response 1"
+        
+        assert contents[2].role == "user"
+        assert contents[2].parts[0].text == "Hello 3\nHello 4"
+    finally:
+        # Clean up overrides and restore globals
+        app.dependency_overrides.clear()
+        main._user_api_key = old_key
+
+
+
 
 
