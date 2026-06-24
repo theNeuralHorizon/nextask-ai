@@ -262,6 +262,22 @@ export default function App() {
     }
   };
 
+  const handleLogGoalProgress = async (goalId: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/goals/${goalId}/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta: 5 })
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error('Failed to log goal progress:', e);
+      setGoals(prev => prev.map(g => g.id === goalId ? { ...g, progress: Math.min(100, g.progress + 5) } : g));
+    }
+  };
+
   const handleSaveApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiKey.trim()) return;
@@ -747,7 +763,7 @@ export default function App() {
                       <button 
                         className="btn btn-secondary" 
                         style={{ padding: '4px 8px', fontSize: '11px' }}
-                        onClick={() => setGoals(prev => prev.map(g => g.id === goal.id ? { ...g, progress: Math.min(100, g.progress + 5) } : g))}
+                        onClick={() => handleLogGoalProgress(goal.id)}
                       >
                         ⚡ Log Progress
                       </button>
