@@ -1,7 +1,11 @@
 fastapi
-uvicorn
+uvicorn[standard]
 python-dotenv
 google-genai
 pydantic
 httpx
 websockets
+pytest
+pytest-asyncio
+ruff
+anyio[trio]

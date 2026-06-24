@@ -4,7 +4,7 @@ Replaces Firestore for local/demo mode. All state lives here.
 In production this would be backed by Cloud Firestore.
 """
 from datetime import datetime, timedelta
-from typing import List, Dict, Any
+from typing import List, Dict
 import uuid
 
 # --------------------------------------------------------------------------- #
