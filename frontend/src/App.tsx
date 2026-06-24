@@ -12,7 +12,7 @@ interface Task {
   description: string;
   deadline: string;
   estimatedHours: number;
-  priority: 'high' | 'medium' | 'low';
+  priority: 'critical' | 'high' | 'medium' | 'low';
   completed: boolean;
 }
 
