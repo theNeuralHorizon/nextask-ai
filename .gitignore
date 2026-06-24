@@ -1,0 +1,29 @@
+# SECRETS — NEVER COMMIT
+backend/.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+dist/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Hackathon sensitive docs
+client_secret_*.json

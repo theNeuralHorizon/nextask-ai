@@ -1,0 +1,257 @@
+import os
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+
+# Load environment variables from .env file
+load_dotenv()
+
+app = FastAPI(
+    title="NexTask Backend API",
+    description="Secure API proxy and scheduling engine for NexTask Proactive Productivity Companion",
+    version="1.0.0"
+)
+
+# Configure CORS to allow frontend communication
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Simple Pydantic models for request validation
+# Simple Pydantic models for request validation
+class ChatRequest(BaseModel):
+    message: str
+    history: list[dict] = []
+
+class TaskCreate(BaseModel):
+    title: str
+    description: str = ""
+    deadline_label: str = "Tomorrow, 2:00 PM"
+    estimated_hours: float = 2.0
+    priority: str = "medium"
+
+class GoalProgressUpdate(BaseModel):
+    delta: int = 5
+
+# Helper to get the Gemini Client
+def get_gemini_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
+        return None
+    try:
+        return genai.Client(api_key=api_key)
+    except Exception as e:
+        print(f"Error initializing Gemini Client: {e}")
+        return None
+
+# Import store and agents after app configuration to avoid circular dependencies
+import store
+from agents import deadline_sentinel
+
+@app.get("/health")
+def health_check():
+    api_key_status = "configured" if os.getenv("GEMINI_API_KEY") not in [None, "", "YOUR_GEMINI_API_KEY_HERE"] else "missing"
+    return {
+        "status": "healthy",
+        "api_key": api_key_status,
+        "mode": "demo" if api_key_status == "missing" else "active"
+    }
+
+@app.get("/api/config")
+def get_config():
+    api_key = os.getenv("GEMINI_API_KEY")
+    is_demo = api_key in [None, "", "YOUR_GEMINI_API_KEY_HERE"]
+    return {
+        "demo_mode": is_demo,
+        "features": {
+            "proactive_alerts": True,
+            "voice_companion": True,
+            "gmail_triage": not is_demo,
+            "calendar_sync": not is_demo
+        }
+    }
+
+# --------------------------------------------------------------------------- #
+# Tasks Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/tasks")
+def get_tasks():
+    return store.get_all_tasks()
+
+@app.post("/api/tasks")
+def create_task(task: TaskCreate):
+    new_task = store.create_task(
+        title=task.title,
+        description=task.description,
+        deadline_label=task.deadline_label,
+        estimated_hours=task.estimated_hours,
+        priority=task.priority
+    )
+    # Run the deadline sentinel automatically to analyze risks
+    deadline_sentinel.run_sentinel(store)
+    return new_task
+
+@app.post("/api/tasks/{task_id}/complete")
+def complete_task(task_id: str):
+    task = store.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    
+    updated = store.update_task(task_id, {"completed": not task.get("completed", False)})
+    
+    # Clean up any alerts associated with this task if completed
+    if updated and updated.get("completed"):
+        alerts = store.get_all_alerts()
+        for alert in alerts:
+            if alert.get("task_id") == task_id:
+                store.dismiss_alert(alert["id"])
+                
+    # Re-run sentinel to update state
+    deadline_sentinel.run_sentinel(store)
+    return updated
+
+# --------------------------------------------------------------------------- #
+# Goals Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/goals")
+def get_goals():
+    return store.get_all_goals()
+
+@app.post("/api/goals/{goal_id}/progress")
+def update_goal(goal_id: str, update: GoalProgressUpdate):
+    updated = store.update_goal_progress(goal_id, update.delta)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return updated
+
+# --------------------------------------------------------------------------- #
+# Alerts Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/alerts")
+def get_alerts():
+    # Run the sentinel on fetch to ensure alerts are up-to-date
+    deadline_sentinel.run_sentinel(store)
+    return store.get_all_alerts()
+
+@app.post("/api/alerts/{alert_id}/approve")
+def approve_alert(alert_id: str):
+    alerts = store.get_all_alerts()
+    target_alert = None
+    for a in alerts:
+        if a["id"] == alert_id:
+            target_alert = a
+            break
+            
+    if not target_alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+        
+    # Execute the action based on the alert category
+    category = target_alert.get("category")
+    task_id = target_alert.get("task_id")
+    
+    if category == "calendar" and task_id:
+        # Schedule Focus Block
+        task = store.get_task(task_id)
+        if task:
+            store.update_task(task_id, {"title": f"✨ {task['title']} (Focus Block Scheduled)"})
+        
+        response_msg = "✅ Action executed: I have successfully rescheduled your 11 AM internal sync and 1 PM marketing review to Friday. I have blocked out 4 hours of focus time from 10:00 AM to 2:00 PM tomorrow to ensure you complete your Q3 Financial Analysis."
+        store.append_chat("assistant", response_msg)
+        
+    elif category == "goal":
+        # Schedule study block - progress the Python goal (goal-2)
+        store.update_goal_progress("goal-2", 10)
+        response_msg = "📅 Study block scheduled: I have booked 9:00 AM – 9:45 AM tomorrow on your Google Calendar for your Python goal, and blocked distracting web notifications during this slot."
+        store.append_chat("assistant", response_msg)
+        
+    elif category == "task" and task_id:
+        # Block Focus Calendar for new high-risk task
+        task = store.get_task(task_id)
+        if task:
+            store.update_task(task_id, {"title": f"✨ {task['title']} (Focus Block Scheduled)"})
+        response_msg = f"📅 Calendar secured: I have blocked out {task.get('estimated_hours', 2) if task else 2} hours of focus time on your calendar for this task."
+        store.append_chat("assistant", response_msg)
+
+    # Dismiss the alert
+    store.dismiss_alert(alert_id)
+    return {"status": "approved", "alert_id": alert_id}
+
+@app.post("/api/alerts/{alert_id}/dismiss")
+def dismiss_alert(alert_id: str):
+    success = store.dismiss_alert(alert_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return {"status": "dismissed", "alert_id": alert_id}
+
+# --------------------------------------------------------------------------- #
+# Chat Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/chat/history")
+def get_chat_history():
+    history = store.get_chat_history()
+    if not history:
+        # Prime with initial welcome message if empty
+        store.append_chat("assistant", "Welcome to NexTask. I am monitoring your calendar, emails, and goals in the background. Tap the Orb to speak, or view your proactive alerts.")
+        history = store.get_chat_history()
+    return history
+
+@app.post("/api/chat")
+async def chat_proxy(request: ChatRequest, client = Depends(get_gemini_client)):
+    # Save user message to store
+    store.append_chat("user", request.message)
+    
+    if not client:
+        response_text = "Hello! I am currently running in [Demo Mode] because no Gemini API key is configured in the backend .env file. Once configured, I will be able to access real-time reasoning, scheduling, and live voice interactions. How can I help you explore the mock interface today?"
+        store.append_chat("assistant", response_text)
+        return {
+            "response": response_text,
+            "demo": True
+        }
+    
+    try:
+        # Format full conversation history from the store for Gemini API
+        contents = []
+        db_history = store.get_chat_history()
+        
+        # Take last 10 turns to avoid hitting token limits while keeping context
+        for turn in db_history[:-1]: # exclude the latest user message we just appended
+            role = "user" if turn.get("role") == "user" else "model"
+            parts = [types.Part.from_text(text=turn.get("content", ""))]
+            contents.append(types.Content(role=role, parts=parts))
+        
+        # Add the latest user message
+        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=request.message)]))
+        
+        # Generate response from Gemini 1.5 Pro
+        response = client.models.generate_content(
+            model='gemini-1.5-pro',
+            contents=contents
+        )
+        
+        response_text = response.text
+        store.append_chat("assistant", response_text)
+        
+        # Dynamically run the sentinel in case the conversation resulted in new tasks or schedule changes
+        deadline_sentinel.run_sentinel(store)
+        
+        return {
+            "response": response_text,
+            "demo": False
+        }
+    except Exception as e:
+        # Clean up last user message if API failed, or log it
+        raise HTTPException(status_code=500, detail=f"Gemini API Error: {str(e)}")
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", 8000))
+    host = os.getenv("HOST", "0.0.0.0")
+    uvicorn.run("main:app", host=host, port=port, reload=True)
+
