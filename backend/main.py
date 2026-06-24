@@ -252,15 +252,36 @@ async def chat_proxy(request: Request, chat_req: ChatRequest, client = Depends(g
     
     try:
         # Format full conversation history from the store for Gemini API
-        contents = []
+        temp_contents = []
         db_history = store.get_chat_history()
         
-        # Take last 10 turns to avoid hitting token limits while keeping context
-        for turn in db_history[-10:]:
+        # Ensure alternating user/model roles starting with user
+        for turn in db_history:
             role = "user" if turn.get("role") == "user" else "model"
-            parts = [types.Part.from_text(text=turn.get("content", ""))]
-            contents.append(types.Content(role=role, parts=parts))
+            text = turn.get("content", "").strip()
+            if not text:
+                continue
+            
+            # The first message in contents MUST be "user"
+            if not temp_contents and role != "user":
+                continue
+                
+            # If the role is the same as the previous turn, merge them
+            if temp_contents and temp_contents[-1].role == role:
+                prev_text = temp_contents[-1].parts[0].text
+                temp_contents[-1].parts[0].text = f"{prev_text}\n{text}"
+            else:
+                temp_contents.append(
+                    types.Content(
+                        role=role,
+                        parts=[types.Part.from_text(text=text)]
+                    )
+                )
         
+        # Take last 10 turns of this valid alternating history
+        contents = temp_contents[-10:]
+        if contents and contents[0].role != "user":
+            contents = contents[1:]
         
         # Generate response from Gemini 1.5 Pro
         response = client.models.generate_content(
