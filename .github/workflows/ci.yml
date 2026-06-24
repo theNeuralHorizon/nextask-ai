@@ -1,0 +1,64 @@
+name: NexTask CI
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'chore/**', 'fix/**', 'deploy/**']
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend:
+    name: Backend — Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Lint with ruff
+        run: python -m ruff check backend/
+
+      - name: Run pytest test suite
+        working-directory: backend
+        run: python -m pytest pytest_tests/ -v --tb=short
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+  frontend:
+    name: Frontend — Lint & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint with oxlint
+        working-directory: frontend
+        run: npx oxlint src/
+
+      - name: Type-check with tsc
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Build production bundle
+        working-directory: frontend
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: http://localhost:8000
