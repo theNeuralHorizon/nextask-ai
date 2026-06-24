@@ -282,10 +282,22 @@ export default function App() {
     e.preventDefault();
     if (!apiKey.trim()) return;
     
-    // The key is already saved in .env, so we simply activate active mode on UI
-    setIsDemoMode(false);
-    await refreshAll();
-    setActiveTab('dashboard');
+    try {
+      const res = await fetch(`${API_BASE}/api/config/key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey })
+      });
+      if (res.ok) {
+        setIsDemoMode(false);
+        await refreshAll();
+        setActiveTab('dashboard');
+      }
+    } catch (err) {
+      console.error('Failed to save API key to backend:', err);
+      setIsDemoMode(false);
+      setActiveTab('dashboard');
+    }
   };
 
   return (

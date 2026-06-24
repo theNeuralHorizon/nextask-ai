@@ -200,4 +200,25 @@ def test_rate_limiting_on_tasks():
     assert 429 in status_codes
 
 
+def test_set_api_key_updates_health_and_config():
+    """POST /api/config/key should update the dynamic key, health, and config status."""
+    # Set a new dynamic key
+    set_resp = client.post("/api/config/key", json={"api_key": "AIzaSyTestKey12345"})
+    assert set_resp.status_code == 200
+    assert set_resp.json()["status"] == "configured"
+    
+    # Verify health returns active
+    health_resp = client.get("/health")
+    assert health_resp.status_code == 200
+    assert health_resp.json()["mode"] == "active"
+    assert health_resp.json()["api_key"] == "configured"
+    
+    # Verify config returns demo_mode = False
+    config_resp = client.get("/api/config")
+    assert config_resp.status_code == 200
+    assert config_resp.json()["demo_mode"] is False
+    assert config_resp.json()["features"]["gmail_triage"] is True
+
+
+
 

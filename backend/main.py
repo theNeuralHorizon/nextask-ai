@@ -57,9 +57,15 @@ class TaskCreate(BaseModel):
 class GoalProgressUpdate(BaseModel):
     delta: int = 5
 
+class KeyRequest(BaseModel):
+    api_key: str
+
+# Global user-configured API key
+_user_api_key = None
+
 # Helper to get the Gemini Client
 def get_gemini_client():
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
         return None
     try:
@@ -74,7 +80,8 @@ from agents import deadline_sentinel, inbox_triage, morning_brief  # noqa: E402
 
 @app.get("/health")
 def health_check():
-    api_key_status = "configured" if os.getenv("GEMINI_API_KEY") not in [None, "", "YOUR_GEMINI_API_KEY_HERE"] else "missing"
+    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
+    api_key_status = "configured" if api_key not in [None, "", "YOUR_GEMINI_API_KEY_HERE"] else "missing"
     return {
         "status": "healthy",
         "api_key": api_key_status,
@@ -83,7 +90,7 @@ def health_check():
 
 @app.get("/api/config")
 def get_config():
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
     is_demo = api_key in [None, "", "YOUR_GEMINI_API_KEY_HERE"]
     return {
         "demo_mode": is_demo,
@@ -94,6 +101,15 @@ def get_config():
             "calendar_sync": not is_demo
         }
     }
+
+@app.post("/api/config/key")
+def set_api_key(req: KeyRequest):
+    global _user_api_key
+    if not req.api_key.strip():
+        raise HTTPException(status_code=400, detail="API key cannot be empty")
+    _user_api_key = req.api_key.strip()
+    return {"status": "configured"}
+
 
 # --------------------------------------------------------------------------- #
 # Tasks Endpoints
@@ -240,13 +256,11 @@ async def chat_proxy(request: Request, chat_req: ChatRequest, client = Depends(g
         db_history = store.get_chat_history()
         
         # Take last 10 turns to avoid hitting token limits while keeping context
-        for turn in db_history[:-1]: # exclude the latest user message we just appended
+        for turn in db_history[-10:]:
             role = "user" if turn.get("role") == "user" else "model"
             parts = [types.Part.from_text(text=turn.get("content", ""))]
             contents.append(types.Content(role=role, parts=parts))
         
-        # Add the latest user message
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=chat_req.message)]))
         
         # Generate response from Gemini 1.5 Pro
         response = client.models.generate_content(
