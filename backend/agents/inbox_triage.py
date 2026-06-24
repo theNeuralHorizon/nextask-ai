@@ -3,7 +3,6 @@ NexTask — Inbox Triage Agent
 Simulates Gmail inbox analysis using Gemini structured output.
 Extracts commitments and action items, auto-creates tasks in the store.
 """
-import os
 from datetime import datetime, timedelta
 
 # Simulated Gmail inbox — representative emails a busy professional receives
