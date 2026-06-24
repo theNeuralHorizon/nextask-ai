@@ -68,7 +68,13 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
     // Barge-in: If speaking, stop speaking immediately and start listening
     if (status === 'speaking') {
       window.speechSynthesis.cancel();
-      setStatus('idle');
+      try {
+        recognitionRef.current?.start();
+      } catch (e) {
+        console.error('Failed to start speech recognition during barge-in:', e);
+        setStatus('idle');
+      }
+      return;
     }
 
     if (status === 'listening') {
