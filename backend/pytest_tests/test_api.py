@@ -1,0 +1,140 @@
+"""
+NexTask API Test Suite
+Full test coverage using FastAPI's TestClient (synchronous)
+"""
+import os
+import sys
+from fastapi.testclient import TestClient
+
+# Ensure backend is importable when running from repo root
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from main import app  # noqa: E402 (imported after sys.path modification)
+
+client = TestClient(app)
+
+
+# ---------------------------------------------------------------------------
+# Health & Config
+# ---------------------------------------------------------------------------
+
+def test_health_check():
+    """GET /health should always return status=healthy."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert "api_key" in data
+    assert "mode" in data
+
+
+def test_get_config():
+    """GET /api/config should return a features dict."""
+    response = client.get("/api/config")
+    assert response.status_code == 200
+    data = response.json()
+    assert "features" in data
+    assert "proactive_alerts" in data["features"]
+
+
+# ---------------------------------------------------------------------------
+# Tasks
+# ---------------------------------------------------------------------------
+
+def test_get_tasks_returns_list():
+    """GET /api/tasks should return a list (can be empty or pre-seeded)."""
+    response = client.get("/api/tasks")
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+
+
+def test_create_task_creates_alert():
+    """
+    POST /api/tasks with a high-effort, urgent task should trigger the
+    Deadline Sentinel and produce at least one alert.
+    """
+    payload = {
+        "title": "Test High-Risk Task CI",
+        "description": "An urgent project requiring many hours",
+        "deadline_label": "Today, 5:00 PM",
+        "estimated_hours": 12.0,
+        "priority": "critical",
+    }
+    create_resp = client.post("/api/tasks", json=payload)
+    assert create_resp.status_code == 200
+    new_task = create_resp.json()
+    assert new_task["title"] == payload["title"]
+    assert "id" in new_task
+
+    # Sentinel should fire after task creation — fetch alerts
+    alerts_resp = client.get("/api/alerts")
+    assert alerts_resp.status_code == 200
+    alerts = alerts_resp.json()
+    assert isinstance(alerts, list)
+    # At minimum the sentinel seeds one alert for a 12-hour task
+    assert len(alerts) >= 1
+
+
+def test_approve_alert():
+    """
+    After creating a high-effort task, approve the first available alert.
+    Response should include status=approved.
+    """
+    # Ensure there is at least one alert
+    client.post("/api/tasks", json={
+        "title": "Approve Alert Test",
+        "deadline_label": "Tomorrow, 9:00 AM",
+        "estimated_hours": 10.0,
+        "priority": "high",
+    })
+    alerts = client.get("/api/alerts").json()
+    pending = [a for a in alerts if a.get("status") != "dismissed"]
+    assert len(pending) >= 1, "No pending alerts to approve"
+
+    alert_id = pending[0]["id"]
+    approve_resp = client.post(f"/api/alerts/{alert_id}/approve")
+    assert approve_resp.status_code == 200
+    result = approve_resp.json()
+    assert result["status"] == "approved"
+    assert result["alert_id"] == alert_id
+
+
+def test_dismiss_alert():
+    """
+    Create a task, get the resulting alert, and dismiss it.
+    """
+    client.post("/api/tasks", json={
+        "title": "Dismiss Alert Test Task",
+        "deadline_label": "Tomorrow, 3:00 PM",
+        "estimated_hours": 11.0,
+        "priority": "high",
+    })
+    alerts = client.get("/api/alerts").json()
+    pending = [a for a in alerts if a.get("status") != "dismissed"]
+    assert len(pending) >= 1, "No pending alerts to dismiss"
+
+    alert_id = pending[0]["id"]
+    dismiss_resp = client.post(f"/api/alerts/{alert_id}/dismiss")
+    assert dismiss_resp.status_code == 200
+    result = dismiss_resp.json()
+    assert result["status"] == "dismissed"
+    assert result["alert_id"] == alert_id
+
+
+# ---------------------------------------------------------------------------
+# Chat History
+# ---------------------------------------------------------------------------
+
+def test_chat_history():
+    """
+    GET /api/chat/history should return a list and contain at least one
+    assistant welcome message.
+    """
+    response = client.get("/api/chat/history")
+    assert response.status_code == 200
+    history = response.json()
+    assert isinstance(history, list)
+    assert len(history) >= 1
+    # The first message should be from assistant
+    roles = [m.get("role") for m in history]
+    assert "assistant" in roles

@@ -18,7 +18,13 @@ app = FastAPI(
 # Configure CORS to allow frontend communication
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://nextask-ai.web.app",             # Firebase Hosting
+        "https://nextask-ai.firebaseapp.com",     # Firebase Hosting alt
+        # Cloud Run frontend URL added after deploy
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -52,8 +58,8 @@ def get_gemini_client():
         return None
 
 # Import store and agents after app configuration to avoid circular dependencies
-import store
-from agents import deadline_sentinel
+import store  # noqa: E402
+from agents import deadline_sentinel  # noqa: E402
 
 @app.get("/health")
 def health_check():

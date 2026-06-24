@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { VoiceOrb } from './components/VoiceOrb';
-import { ProactiveAlert, AlertItem } from './components/ProactiveAlert';
+import { ProactiveAlert } from './components/ProactiveAlert';
+import type { AlertItem } from './components/ProactiveAlert';
+
+// Use Vite env var in production (Cloud Run URL), fall back to local dev server
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 interface Task {
   id: string;
@@ -22,7 +26,7 @@ interface Goal {
 export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'goals' | 'settings'>('dashboard');
   const [isDemoMode, setIsDemoMode] = useState<boolean>(true);
-  const [backendConfigured, setBackendConfigured] = useState<boolean>(false);
+  const [_backendConfigured, setBackendConfigured] = useState<boolean>(false);
   const [apiKey, setApiKey] = useState<string>('');
   
   // App States (Mock & Dynamic)
@@ -71,25 +75,25 @@ export default function App() {
   // Refresh all state from the backend API
   const refreshAll = async () => {
     try {
-      const tasksRes = await fetch('http://localhost:8000/api/tasks');
+      const tasksRes = await fetch(`${API_BASE}/api/tasks`);
       if (tasksRes.ok) {
         const tasksData = await tasksRes.json();
         setTasks(tasksData.map(mapBackendTask));
       }
 
-      const goalsRes = await fetch('http://localhost:8000/api/goals');
+      const goalsRes = await fetch(`${API_BASE}/api/goals`);
       if (goalsRes.ok) {
         const goalsData = await goalsRes.json();
         setGoals(goalsData.map(mapBackendGoal));
       }
 
-      const alertsRes = await fetch('http://localhost:8000/api/alerts');
+      const alertsRes = await fetch(`${API_BASE}/api/alerts`);
       if (alertsRes.ok) {
         const alertsData = await alertsRes.json();
         setAlerts(alertsData.map(mapBackendAlert));
       }
 
-      const chatRes = await fetch('http://localhost:8000/api/chat/history');
+      const chatRes = await fetch(`${API_BASE}/api/chat/history`);
       if (chatRes.ok) {
         const chatData = await chatRes.json();
         setChatLog(chatData.map(mapBackendChat));
@@ -103,7 +107,7 @@ export default function App() {
   useEffect(() => {
     const checkBackend = async () => {
       try {
-        const res = await fetch('http://localhost:8000/health');
+        const res = await fetch(`${API_BASE}/health`);
         if (res.ok) {
           const data = await res.json();
           if (data.status === 'healthy') {
@@ -132,7 +136,7 @@ export default function App() {
   // Handle Proactive Alert Approvals
   const handleAlertApprove = async (id: string) => {
     try {
-      const res = await fetch(`http://localhost:8000/api/alerts/${id}/approve`, {
+      const res = await fetch(`${API_BASE}/api/alerts/${id}/approve`, {
         method: 'POST'
       });
       if (res.ok) {
@@ -145,7 +149,7 @@ export default function App() {
 
   const handleAlertDismiss = async (id: string) => {
     try {
-      const res = await fetch(`http://localhost:8000/api/alerts/${id}/dismiss`, {
+      const res = await fetch(`${API_BASE}/api/alerts/${id}/dismiss`, {
         method: 'POST'
       });
       if (res.ok) {
@@ -156,7 +160,7 @@ export default function App() {
     }
   };
 
-  const handleVoiceResponse = (userMessage: string, aiResponse: string) => {
+  const handleVoiceResponse = (_userMessage: string, _aiResponse: string) => {
     // Refresh state as the voice conversation may have added tasks/alerts
     refreshAll();
   };
@@ -166,7 +170,7 @@ export default function App() {
     if (!newtaskTitle.trim()) return;
 
     try {
-      const res = await fetch('http://localhost:8000/api/tasks', {
+      const res = await fetch(`${API_BASE}/api/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -191,7 +195,7 @@ export default function App() {
 
   const toggleTaskComplete = async (id: string) => {
     try {
-      const res = await fetch(`http://localhost:8000/api/tasks/${id}/complete`, {
+      const res = await fetch(`${API_BASE}/api/tasks/${id}/complete`, {
         method: 'POST'
       });
       if (res.ok) {

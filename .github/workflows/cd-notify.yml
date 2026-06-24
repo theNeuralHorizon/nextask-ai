@@ -1,0 +1,29 @@
+name: NexTask CD Smoke Test
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  smoke-test:
+    name: Production Health Check
+    runs-on: ubuntu-latest
+    # Only run if the CLOUD_RUN_URL secret is set (skips gracefully before first deploy)
+    if: ${{ secrets.CLOUD_RUN_URL != '' }}
+    steps:
+      - name: Wait for Cloud Build to finish deploying
+        run: |
+          echo "Waiting 120 seconds for Cloud Build to deploy to Cloud Run..."
+          sleep 120
+
+      - name: Smoke test — Production /health endpoint
+        run: |
+          RESPONSE=$(curl -sf "${{ secrets.CLOUD_RUN_URL }}/health")
+          echo "Response: $RESPONSE"
+          echo "$RESPONSE" | grep '"status":"healthy"' && echo "Production backend is healthy!" || (echo "Health check failed!" && exit 1)
+
+      - name: Smoke test — Production /api/tasks endpoint
+        run: |
+          STATUS=$(curl -so /dev/null -w "%{http_code}" "${{ secrets.CLOUD_RUN_URL }}/api/tasks")
+          echo "HTTP Status: $STATUS"
+          test "$STATUS" = "200" && echo "/api/tasks is reachable!" || (echo "API tasks check failed with status $STATUS!" && exit 1)

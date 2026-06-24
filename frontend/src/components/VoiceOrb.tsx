@@ -187,7 +187,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
             : undefined
         }}
       >
-        <span style={{ fontSize: '40px', select: 'none' }}>{getOrbIcon()}</span>
+        <span style={{ fontSize: '40px', userSelect: 'none' }}>{getOrbIcon()}</span>
       </div>
 
       <div style={{ marginTop: '16px', width: '100%' }}>
