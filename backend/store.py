@@ -113,6 +113,10 @@ _alerts: Dict[str, Dict] = {}
 # --------------------------------------------------------------------------- #
 _chat_history: List[Dict] = []
 
+# Agent Cache
+_last_morning_brief: Dict | None = None
+_last_triage_result: Dict | None = None
+
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
@@ -206,3 +210,17 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
     working_days = total_hours / 24
     available = working_days * 8 - busy_hours
     return max(0.0, available)
+
+def get_morning_brief() -> Dict | None:
+    return _last_morning_brief
+
+def set_morning_brief(brief: Dict):
+    global _last_morning_brief
+    _last_morning_brief = brief
+
+def get_triage_result() -> Dict | None:
+    return _last_triage_result
+
+def set_triage_result(result: Dict):
+    global _last_triage_result
+    _last_triage_result = result
