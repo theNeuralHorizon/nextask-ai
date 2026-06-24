@@ -178,3 +178,26 @@ def test_trigger_morning_brief():
     assert get_data == post_data
 
 
+def test_rate_limiting_on_tasks():
+    """POST /api/tasks should eventually trigger rate limiting (429) if flooded."""
+    payload = {
+        "title": "Rate Limit Test Task",
+        "deadline_label": "Tomorrow",
+        "estimated_hours": 1.0,
+        "priority": "low",
+    }
+    
+    # Send requests in a loop until we hit a 429, up to 25 times
+    status_codes = []
+    for _ in range(25):
+        resp = client.post("/api/tasks", json=payload)
+        status_codes.append(resp.status_code)
+        if resp.status_code == 429:
+            assert "Rate limit exceeded" in resp.json().get("error", "")
+            break
+            
+    # Assert that we indeed hit a 429 at least once
+    assert 429 in status_codes
+
+
+

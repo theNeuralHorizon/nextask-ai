@@ -1,5 +1,5 @@
 import os
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -9,11 +9,22 @@ from google.genai import types
 # Load environment variables from .env file
 load_dotenv()
 
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
+# Initialize rate limiter
+limiter = Limiter(key_func=get_remote_address)
+
 app = FastAPI(
     title="NexTask Backend API",
     description="Secure API proxy and scheduling engine for NexTask Proactive Productivity Companion",
     version="1.0.0"
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 
 # Configure CORS to allow frontend communication
 app.add_middleware(
@@ -92,7 +103,8 @@ def get_tasks():
     return store.get_all_tasks()
 
 @app.post("/api/tasks")
-def create_task(task: TaskCreate):
+@limiter.limit("20/minute")
+def create_task(request: Request, task: TaskCreate):
     new_task = store.create_task(
         title=task.title,
         description=task.description,
@@ -209,9 +221,10 @@ def get_chat_history():
     return history
 
 @app.post("/api/chat")
-async def chat_proxy(request: ChatRequest, client = Depends(get_gemini_client)):
+@limiter.limit("30/minute")
+async def chat_proxy(request: Request, chat_req: ChatRequest, client = Depends(get_gemini_client)):
     # Save user message to store
-    store.append_chat("user", request.message)
+    store.append_chat("user", chat_req.message)
     
     if not client:
         response_text = "Hello! I am currently running in [Demo Mode] because no Gemini API key is configured in the backend .env file. Once configured, I will be able to access real-time reasoning, scheduling, and live voice interactions. How can I help you explore the mock interface today?"
@@ -233,7 +246,7 @@ async def chat_proxy(request: ChatRequest, client = Depends(get_gemini_client)):
             contents.append(types.Content(role=role, parts=parts))
         
         # Add the latest user message
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=request.message)]))
+        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=chat_req.message)]))
         
         # Generate response from Gemini 1.5 Pro
         response = client.models.generate_content(
@@ -263,7 +276,8 @@ def get_inbox_triage():
     return store.get_triage_result()
 
 @app.post("/api/agents/triage")
-def trigger_inbox_triage(client = Depends(get_gemini_client)):
+@limiter.limit("10/minute")
+def trigger_inbox_triage(request: Request, client = Depends(get_gemini_client)):
     try:
         result = inbox_triage.triage_inbox(store, client)
         store.set_triage_result(result)
@@ -276,7 +290,8 @@ def get_morning_brief():
     return store.get_morning_brief()
 
 @app.post("/api/agents/morning-brief")
-def trigger_morning_brief(client = Depends(get_gemini_client)):
+@limiter.limit("10/minute")
+def trigger_morning_brief(request: Request, client = Depends(get_gemini_client)):
     try:
         result = morning_brief.generate_morning_brief(store, client)
         store.set_morning_brief(result)
