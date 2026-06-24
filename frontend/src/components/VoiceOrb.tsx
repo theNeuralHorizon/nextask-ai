@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+
 interface VoiceOrbProps {
   onResponseReceived: (userMessage: string, aiResponse: string) => void;
   isDemoMode: boolean;
@@ -86,7 +88,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
     setTranscript(`Processing: "${query}"`);
 
     try {
-      const response = await fetch('http://localhost:8000/api/chat', {
+      const response = await fetch(`${API_BASE}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: query, history: [] })
