@@ -515,6 +515,7 @@ body {
   border-radius: 50%;
 }
 
+.task-priority-dot.critical { background-color: #ec4899; box-shadow: 0 0 8px #ec4899; }
 .task-priority-dot.high { background-color: #ef4444; }
 .task-priority-dot.medium { background-color: #f59e0b; }
 .task-priority-dot.low { background-color: #10b981; }
