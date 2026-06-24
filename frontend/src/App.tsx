@@ -35,6 +35,12 @@ export default function App() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [chatLog, setChatLog] = useState<{ role: 'user' | 'assistant', content: string }[]>([]);
 
+  // AI Agent States
+  const [morningBrief, setMorningBrief] = useState<any>(null);
+  const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const [isTriagingInbox, setIsTriagingInbox] = useState(false);
+  const [triageResult, setTriageResult] = useState<any>(null);
+
   const [newtaskTitle, setNewTaskTitle] = useState('');
   const [newtaskDesc, setNewTaskDesc] = useState('');
   const [newtaskHours, setNewTaskHours] = useState(2);
@@ -98,6 +104,20 @@ export default function App() {
         const chatData = await chatRes.json();
         setChatLog(chatData.map(mapBackendChat));
       }
+
+      // Fetch cached morning brief
+      const briefRes = await fetch(`${API_BASE}/api/agents/morning-brief`);
+      if (briefRes.ok) {
+        const briefData = await briefRes.json();
+        setMorningBrief(briefData);
+      }
+
+      // Fetch cached triage result
+      const triageRes = await fetch(`${API_BASE}/api/agents/triage`);
+      if (triageRes.ok) {
+        const triageData = await triageRes.json();
+        setTriageResult(triageData);
+      }
     } catch (e) {
       console.error('Error refreshing state from backend:', e);
     }
@@ -132,6 +152,42 @@ export default function App() {
 
     return () => clearInterval(interval);
   }, []);
+
+  const generateBrief = async () => {
+    setIsGeneratingBrief(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/agents/morning-brief`, {
+        method: 'POST'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMorningBrief(data);
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error('Error generating morning brief:', e);
+    } finally {
+      setIsGeneratingBrief(false);
+    }
+  };
+
+  const runInboxTriage = async () => {
+    setIsTriagingInbox(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/agents/triage`, {
+        method: 'POST'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setTriageResult(data);
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error('Error running inbox triage:', e);
+    } finally {
+      setIsTriagingInbox(false);
+    }
+  };
 
   // Handle Proactive Alert Approvals
   const handleAlertApprove = async (id: string) => {
@@ -331,16 +387,151 @@ export default function App() {
             {/* Column 2: Proactive Alert Feed & Daily Brief */}
             <div className="center-column">
               {/* Daily Brief */}
+              <div className="glass-card" style={{ position: 'relative' }}>
+                {isGeneratingBrief ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 0', gap: '16px' }}>
+                    <div className="pulse-dot" style={{ width: '24px', height: '24px', backgroundColor: 'hsl(var(--accent-purple))' }}></div>
+                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'hsl(var(--accent-purple))' }}>Agent is compiling morning brief...</span>
+                  </div>
+                ) : morningBrief ? (
+                  <>
+                    <div className="card-header-container">
+                      <span className="card-title">🌅 Morning Brief</span>
+                      <span style={{ fontSize: '12px', color: 'hsl(var(--text-muted))' }}>{morningBrief.date} • {morningBrief.time}</span>
+                    </div>
+                    <p className="brief-text" style={{ fontSize: '14px', lineHeight: '1.6' }}>
+                      {morningBrief.narrative}
+                    </p>
+                    
+                    {/* Brief Metrics Grid */}
+                    <div style={{ 
+                      display: 'grid', 
+                      gridTemplateColumns: 'repeat(4, 1fr)', 
+                      gap: '12px', 
+                      marginTop: '12px',
+                      padding: '12px',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid var(--border-glass)',
+                      borderRadius: '12px'
+                    }}>
+                      <div style={{ textAlign: 'center' }}>
+                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Pending</span>
+                        <strong style={{ fontSize: '18px', color: '#fff' }}>{morningBrief.metrics.total_tasks}</strong>
+                      </div>
+                      <div style={{ textAlign: 'center' }}>
+                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Critical</span>
+                        <strong style={{ fontSize: '18px', color: '#ef4444' }}>{morningBrief.metrics.critical_tasks}</strong>
+                      </div>
+                      <div style={{ textAlign: 'center' }}>
+                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Alerts</span>
+                        <strong style={{ fontSize: '18px', color: '#f59e0b' }}>{morningBrief.metrics.active_alerts}</strong>
+                      </div>
+                      <div style={{ textAlign: 'center' }}>
+                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>At Risk</span>
+                        <strong style={{ fontSize: '18px', color: '#a855f7' }}>{morningBrief.metrics.goals_at_risk}</strong>
+                      </div>
+                    </div>
+                    
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+                      <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '11px' }} onClick={generateBrief}>
+                        🔄 Regenerate Brief
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="card-header-container">
+                      <span className="card-title">🌅 Daily Briefing Agent</span>
+                    </div>
+                    <p className="brief-text" style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
+                      Let NexTask analyze your agenda, priorities, and habits to build a custom morning briefing with Gemini AI.
+                    </p>
+                    <button className="btn btn-primary" style={{ marginTop: '8px', alignSelf: 'flex-start' }} onClick={generateBrief}>
+                      ☀️ Generate Daily Briefing
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Inbox Triage Agent */}
               <div className="glass-card">
-                <div className="card-header-container">
-                  <span className="card-title">🌅 Your Morning Brief</span>
-                  <span style={{ fontSize: '12px', color: 'hsl(var(--text-muted))' }}>June 25, 2026</span>
-                </div>
-                <p className="brief-text">
-                  Good morning, Kshitij. Today is a high-velocity execution day. You have <strong>3 key tasks</strong> on your list. 
-                  The primary risk is your <strong>Q3 Financial Analysis</strong> due tomorrow, which demands significant deep work. 
-                  I have flagged a calendar starvation conflict below. Your goals are healthy, but your Python streak is currently vulnerable.
-                </p>
+                {isTriagingInbox ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 0', gap: '16px' }}>
+                    <div className="pulse-dot" style={{ width: '24px', height: '24px', backgroundColor: 'hsl(var(--accent-cyan))' }}></div>
+                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'hsl(var(--accent-cyan))' }}>Gemini Agent is triaging Gmail inbox...</span>
+                  </div>
+                ) : triageResult ? (
+                  <>
+                    <div className="card-header-container">
+                      <span className="card-title">📧 Gmail Inbox Triage</span>
+                      <span style={{ fontSize: '11px', background: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4', padding: '4px 8px', borderRadius: '12px', fontWeight: 700 }}>
+                        {triageResult.triage_mode === 'gemini' ? 'Gemini AI Active' : 'Mock Mode'}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '13px', color: 'hsl(var(--text-primary))', lineHeight: '1.4' }}>
+                      Analyzed <strong>{triageResult.emails_analyzed}</strong> simulated emails. Extracted <strong>{triageResult.action_items_found}</strong> action items and auto-created tasks in your backlog.
+                    </p>
+                    
+                    {/* Triaged Emails List */}
+                    <div style={{ 
+                      display: 'flex', 
+                      flexDirection: 'column', 
+                      gap: '8px', 
+                      maxHeight: '180px', 
+                      overflowY: 'auto',
+                      background: 'rgba(0, 0, 0, 0.15)',
+                      padding: '8px',
+                      borderRadius: '8px'
+                    }}>
+                      {triageResult.summary.map((item: any, idx: number) => (
+                        <div key={idx} style={{ 
+                          display: 'flex', 
+                          justifyContent: 'space-between', 
+                          alignItems: 'center',
+                          padding: '6px 10px',
+                          background: 'rgba(255, 255, 255, 0.02)',
+                          border: '1px solid var(--border-glass)',
+                          borderRadius: '6px',
+                          fontSize: '12px'
+                        }}>
+                          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '75%' }}>
+                            <span style={{ color: 'hsl(var(--text-muted))', marginRight: '6px' }}>[{item.from.split('@')[0]}]</span>
+                            <strong>{item.email}</strong>
+                          </div>
+                          <span style={{ 
+                            fontSize: '10px', 
+                            padding: '2px 6px', 
+                            borderRadius: '8px',
+                            fontWeight: 600,
+                            background: item.requires_action ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                            color: item.requires_action ? '#ef4444' : '#10b981'
+                          }}>
+                            {item.requires_action ? 'Task Created' : 'No Action'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
+                      <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))' }}>Auto-scheduling active</span>
+                      <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '11px' }} onClick={runInboxTriage}>
+                        🔄 Re-run Triage
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="card-header-container">
+                      <span className="card-title">📧 Inbox Triage Agent</span>
+                    </div>
+                    <p className="brief-text" style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
+                      Connect and scan your Gmail inbox. The agent extracts commitments using Gemini structured output and auto-creates tasks.
+                    </p>
+                    <button className="btn btn-primary" style={{ marginTop: '8px', alignSelf: 'flex-start', background: 'linear-gradient(135deg, hsl(var(--accent-cyan)), #3b82f6)' }} onClick={runInboxTriage}>
+                      📧 Triage Gmail Inbox
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* Proactive Alerts Feed */}

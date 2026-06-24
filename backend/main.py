@@ -59,7 +59,7 @@ def get_gemini_client():
 
 # Import store and agents after app configuration to avoid circular dependencies
 import store  # noqa: E402
-from agents import deadline_sentinel  # noqa: E402
+from agents import deadline_sentinel, inbox_triage, morning_brief  # noqa: E402
 
 @app.get("/health")
 def health_check():
@@ -254,6 +254,37 @@ async def chat_proxy(request: ChatRequest, client = Depends(get_gemini_client)):
     except Exception as e:
         # Clean up last user message if API failed, or log it
         raise HTTPException(status_code=500, detail=f"Gemini API Error: {str(e)}")
+
+# --------------------------------------------------------------------------- #
+# Agent Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/agents/triage")
+def get_inbox_triage():
+    return store.get_triage_result()
+
+@app.post("/api/agents/triage")
+def trigger_inbox_triage(client = Depends(get_gemini_client)):
+    try:
+        result = inbox_triage.triage_inbox(store, client)
+        store.set_triage_result(result)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Inbox Triage Error: {str(e)}")
+
+@app.get("/api/agents/morning-brief")
+def get_morning_brief():
+    return store.get_morning_brief()
+
+@app.post("/api/agents/morning-brief")
+def trigger_morning_brief(client = Depends(get_gemini_client)):
+    try:
+        result = morning_brief.generate_morning_brief(store, client)
+        store.set_morning_brief(result)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Morning Brief Error: {str(e)}")
+
+
 
 if __name__ == "__main__":
     import uvicorn

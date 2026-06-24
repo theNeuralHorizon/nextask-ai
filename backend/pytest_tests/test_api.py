@@ -138,3 +138,43 @@ def test_chat_history():
     # The first message should be from assistant
     roles = [m.get("role") for m in history]
     assert "assistant" in roles
+
+
+# ---------------------------------------------------------------------------
+# Agent Endpoints
+# ---------------------------------------------------------------------------
+
+def test_trigger_inbox_triage():
+    """POST /api/agents/triage should trigger Gmail inbox triage, cache, and return status."""
+    # Run POST to trigger and cache
+    post_resp = client.post("/api/agents/triage")
+    assert post_resp.status_code == 200
+    post_data = post_resp.json()
+    assert "emails_analyzed" in post_data
+    assert "action_items_found" in post_data
+    assert "tasks_created" in post_data
+
+    # Run GET to retrieve cached
+    get_resp = client.get("/api/agents/triage")
+    assert get_resp.status_code == 200
+    get_data = get_resp.json()
+    assert get_data == post_data
+
+
+def test_trigger_morning_brief():
+    """POST /api/agents/morning-brief should generate, cache, and return the morning briefing."""
+    # Run POST to trigger and cache
+    post_resp = client.post("/api/agents/morning-brief")
+    assert post_resp.status_code == 200
+    post_data = post_resp.json()
+    assert "date" in post_data
+    assert "metrics" in post_data
+    assert "narrative" in post_data
+
+    # Run GET to retrieve cached
+    get_resp = client.get("/api/agents/morning-brief")
+    assert get_resp.status_code == 200
+    get_data = get_resp.json()
+    assert get_data == post_data
+
+
