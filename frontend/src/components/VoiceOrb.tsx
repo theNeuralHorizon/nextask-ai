@@ -15,6 +15,14 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
   const recognitionRef = useRef<any>(null);
   const speechUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
+  const statusRef = useRef(status);
+  const handleVoiceQueryRef = useRef(handleVoiceQuery);
+
+  useEffect(() => {
+    statusRef.current = status;
+    handleVoiceQueryRef.current = handleVoiceQuery;
+  }, [status, handleVoiceQuery]);
+
   useEffect(() => {
     // Initialize Web Speech API Recognition
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -33,7 +41,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
       rec.onresult = (event: any) => {
         const resultText = event.results[0][0].transcript;
         setTranscript(`" ${resultText} "`);
-        handleVoiceQuery(resultText);
+        handleVoiceQueryRef.current(resultText);
       };
 
       rec.onerror = (event: any) => {
@@ -45,7 +53,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
       };
 
       rec.onend = () => {
-        if (status === 'listening') {
+        if (statusRef.current === 'listening') {
           setStatus('idle');
         }
       };
@@ -62,7 +70,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
       window.speechSynthesis.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, []);
 
   const toggleListening = () => {
     // Barge-in: If speaking, stop speaking immediately and start listening

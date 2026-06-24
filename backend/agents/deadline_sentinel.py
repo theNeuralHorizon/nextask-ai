@@ -78,17 +78,16 @@ def run_sentinel(store_module) -> List[Dict]:
     Returns newly created alerts (already added to store).
     """
     tasks = store_module.get_all_tasks()
-    existing_alert_task_ids = {
-        a.get("task_id") for a in store_module.get_all_alerts()
-        if a.get("task_id")
-    }
 
-    # Only analyse tasks not already alerted
-    tasks_to_check = [t for t in tasks if t["id"] not in existing_alert_task_ids]
+    # Only analyse tasks not already alerted or completed
+    tasks_to_check = [t for t in tasks if not t.get("alerted") and not t.get("completed")]
 
     new_alerts = analyse_risks(tasks_to_check, store_module.calculate_free_hours_before)
 
     for alert in new_alerts:
         store_module.add_alert(alert)
+        task_id = alert.get("task_id")
+        if task_id:
+            store_module.update_task(task_id, {"alerted": True})
 
     return new_alerts
