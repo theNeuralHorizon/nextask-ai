@@ -136,7 +136,7 @@ export default function App() {
             await refreshAll();
           }
         }
-      } catch (e) {
+      } catch {
         console.log('Backend not running yet or unreachable. Defaulting to mock mode.');
         setBackendConfigured(false);
         setIsDemoMode(true);

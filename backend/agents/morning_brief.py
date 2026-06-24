@@ -3,7 +3,7 @@ NexTask — Morning Brief Agent
 Generates a rich daily briefing using Gemini 1.5 Pro.
 Summarizes pending tasks, at-risk deadlines, goal slippage, and today's priority stack.
 """
-from datetime import datetime, timedelta
+from datetime import datetime
 
 
 def generate_morning_brief(store, gemini_client=None) -> dict:

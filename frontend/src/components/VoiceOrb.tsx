@@ -61,6 +61,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
       }
       window.speechSynthesis.cancel();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
   const toggleListening = () => {
