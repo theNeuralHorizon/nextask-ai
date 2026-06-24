@@ -16,12 +16,10 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
   const speechUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   const statusRef = useRef(status);
-  const handleVoiceQueryRef = useRef(handleVoiceQuery);
+  const handleVoiceQueryRef = useRef<any>(null);
 
-  useEffect(() => {
-    statusRef.current = status;
-    handleVoiceQueryRef.current = handleVoiceQuery;
-  }, [status, handleVoiceQuery]);
+  // Update status ref during render to ensure it is always fresh
+  statusRef.current = status;
 
   useEffect(() => {
     // Initialize Web Speech API Recognition
@@ -124,6 +122,9 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived, isDemoMo
       console.error(err);
     }
   };
+
+  // Update handleVoiceQuery ref during render to ensure it is always fresh
+  handleVoiceQueryRef.current = handleVoiceQuery;
 
   const speakResponse = (text: string) => {
     // Cancel any ongoing speech
