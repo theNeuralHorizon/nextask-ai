@@ -1,5 +1,6 @@
 import os
-from fastapi import FastAPI, HTTPException, Depends, Request
+import html
+from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -8,6 +9,11 @@ from google.genai import types
 
 # Load environment variables from .env file
 load_dotenv()
+
+def sanitize_input(text: str) -> str:
+    if not text:
+        return ""
+    return html.escape(text.strip())
 
 from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
 from slowapi.util import get_remote_address  # noqa: E402
@@ -32,9 +38,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://nextask-ai.web.app",             # Firebase Hosting
-        "https://nextask-ai.firebaseapp.com",     # Firebase Hosting alt
-        # Cloud Run frontend URL added after deploy
+        "https://vibe2ship-500419-e149a.web.app",             # Firebase Hosting with suffix
+        "https://vibe2ship-500419-e149a.firebaseapp.com",     # Firebase Hosting with suffix alt
+        "https://vibe2ship-500419.web.app",                   # Firebase Hosting standard
+        "https://vibe2ship-500419.firebaseapp.com",           # Firebase Hosting standard alt
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -74,9 +81,10 @@ def get_gemini_client():
         print(f"Error initializing Gemini Client: {e}")
         return None
 
-# Import store and agents after app configuration to avoid circular dependencies
+# Import store, agents, and voice handler after app configuration
 import store  # noqa: E402
 from agents import deadline_sentinel, inbox_triage, morning_brief  # noqa: E402
+from voice import live_api_handler  # noqa: E402
 
 @app.get("/health")
 def health_check():
@@ -121,9 +129,12 @@ def get_tasks():
 @app.post("/api/tasks")
 @limiter.limit("20/minute")
 def create_task(request: Request, task: TaskCreate):
+    # Sanitize inputs
+    sanitized_title = sanitize_input(task.title)
+    sanitized_desc = sanitize_input(task.description)
     new_task = store.create_task(
-        title=task.title,
-        description=task.description,
+        title=sanitized_title,
+        description=sanitized_desc,
         deadline_label=task.deadline_label,
         estimated_hours=task.estimated_hours,
         priority=task.priority
@@ -239,6 +250,8 @@ def get_chat_history():
 @app.post("/api/chat")
 @limiter.limit("30/minute")
 async def chat_proxy(request: Request, chat_req: ChatRequest, client = Depends(get_gemini_client)):
+    # Sanitize input
+    chat_req.message = sanitize_input(chat_req.message)
     # Save user message to store
     store.append_chat("user", chat_req.message)
     
@@ -335,10 +348,25 @@ def trigger_morning_brief(request: Request, client = Depends(get_gemini_client))
         raise HTTPException(status_code=500, detail=f"Morning Brief Error: {str(e)}")
 
 
+# --------------------------------------------------------------------------- #
+# Voice WebSocket Endpoint — Gemini Multimodal Audio Bridge
+# --------------------------------------------------------------------------- #
+@app.websocket("/ws/voice")
+async def voice_websocket(websocket: WebSocket):
+    """
+    WebSocket endpoint for real-time voice interaction.
+
+    The client streams raw audio chunks (binary) as the user speaks,
+    then sends {"type": "end_of_speech"} to trigger Gemini 2.0 Flash
+    multimodal processing. The AI response text is sent back for
+    client-side TTS playback.
+    """
+    client = get_gemini_client()
+    await live_api_handler.handle_voice_websocket(websocket, client)
+
 
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     host = os.getenv("HOST", "0.0.0.0")
     uvicorn.run("main:app", host=host, port=port, reload=True)
-

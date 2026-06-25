@@ -25,9 +25,9 @@
 
 | Service | URL |
 |---|---|
-| **Production API** | `https://nextask-backend-[hash].a.run.app` *(available after Cloud Run deploy)* |
-| **Swagger Docs** | `https://nextask-backend-[hash].a.run.app/docs` |
-| **Frontend** | `https://nextask-ai.web.app` *(Firebase Hosting — coming Day 5)* |
+| **Production API** | [https://nextask-backend-hbjzgyajtq-el.a.run.app](https://nextask-backend-hbjzgyajtq-el.a.run.app) |
+| **Swagger Docs** | [https://nextask-backend-hbjzgyajtq-el.a.run.app/docs](https://nextask-backend-hbjzgyajtq-el.a.run.app/docs) |
+| **Frontend** | [https://vibe2ship-500419-e149a.web.app](https://vibe2ship-500419-e149a.web.app) |
 
 ---
 

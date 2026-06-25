@@ -638,7 +638,7 @@ export default function App() {
 
         {/* Tasks Tab */}
         {activeTab === 'tasks' && (
-          <div style={{ padding: '32px', display: 'grid', gridTemplateColumns: '1fr 360px', gap: '32px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
+          <div className="tab-content" style={{ padding: '32px', display: 'grid', gridTemplateColumns: '1fr 360px', gap: '32px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
             {/* Task List */}
             <div className="glass-card">
               <span className="card-title">📋 High-Priority Backlog</span>
@@ -749,7 +749,7 @@ export default function App() {
 
         {/* Goals Tab */}
         {activeTab === 'goals' && (
-          <div style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
+          <div className="tab-content" style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
             <div className="glass-card">
               <span className="card-title">🎯 Goal & Habit Tracker</span>
               <p style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
@@ -810,7 +810,7 @@ export default function App() {
 
         {/* Settings / API Credentials Tab */}
         {activeTab === 'settings' && (
-          <div style={{ padding: '32px', display: 'flex', justifyContent: 'center', alignItems: 'center', height: 'calc(100vh - 70px)' }}>
+          <div className="tab-content" style={{ padding: '32px', display: 'flex', justifyContent: 'center', alignItems: 'center', height: 'calc(100vh - 70px)' }}>
             <div className="api-key-modal" style={{ background: 'rgba(20, 27, 43, 0.4)', backdropFilter: 'blur(16px)' }}>
               <h2 style={{ fontSize: '22px', fontWeight: 700, letterSpacing: '-0.5px' }}>🔑 API Key Activation</h2>
               <p style={{ fontSize: '14px', color: 'hsl(var(--text-muted))', lineHeight: '1.5' }}>
