@@ -1,4 +1,5 @@
 import os
+import html
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -8,6 +9,11 @@ from google.genai import types
 
 # Load environment variables from .env file
 load_dotenv()
+
+def sanitize_input(text: str) -> str:
+    if not text:
+        return ""
+    return html.escape(text.strip())
 
 from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
 from slowapi.util import get_remote_address  # noqa: E402
@@ -122,9 +128,12 @@ def get_tasks():
 @app.post("/api/tasks")
 @limiter.limit("20/minute")
 def create_task(request: Request, task: TaskCreate):
+    # Sanitize inputs
+    sanitized_title = sanitize_input(task.title)
+    sanitized_desc = sanitize_input(task.description)
     new_task = store.create_task(
-        title=task.title,
-        description=task.description,
+        title=sanitized_title,
+        description=sanitized_desc,
         deadline_label=task.deadline_label,
         estimated_hours=task.estimated_hours,
         priority=task.priority
@@ -240,6 +249,8 @@ def get_chat_history():
 @app.post("/api/chat")
 @limiter.limit("30/minute")
 async def chat_proxy(request: Request, chat_req: ChatRequest, client = Depends(get_gemini_client)):
+    # Sanitize input
+    chat_req.message = sanitize_input(chat_req.message)
     # Save user message to store
     store.append_chat("user", chat_req.message)
     
