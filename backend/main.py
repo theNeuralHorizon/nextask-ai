@@ -1,6 +1,6 @@
 import os
 import html
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -81,9 +81,10 @@ def get_gemini_client():
         print(f"Error initializing Gemini Client: {e}")
         return None
 
-# Import store and agents after app configuration to avoid circular dependencies
+# Import store, agents, and voice handler after app configuration
 import store  # noqa: E402
 from agents import deadline_sentinel, inbox_triage, morning_brief  # noqa: E402
+from voice import live_api_handler  # noqa: E402
 
 @app.get("/health")
 def health_check():
@@ -347,10 +348,25 @@ def trigger_morning_brief(request: Request, client = Depends(get_gemini_client))
         raise HTTPException(status_code=500, detail=f"Morning Brief Error: {str(e)}")
 
 
+# --------------------------------------------------------------------------- #
+# Voice WebSocket Endpoint — Gemini Multimodal Audio Bridge
+# --------------------------------------------------------------------------- #
+@app.websocket("/ws/voice")
+async def voice_websocket(websocket: WebSocket):
+    """
+    WebSocket endpoint for real-time voice interaction.
+
+    The client streams raw audio chunks (binary) as the user speaks,
+    then sends {"type": "end_of_speech"} to trigger Gemini 2.0 Flash
+    multimodal processing. The AI response text is sent back for
+    client-side TTS playback.
+    """
+    client = get_gemini_client()
+    await live_api_handler.handle_voice_websocket(websocket, client)
+
 
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     host = os.getenv("HOST", "0.0.0.0")
     uvicorn.run("main:app", host=host, port=port, reload=True)
-
