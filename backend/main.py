@@ -32,9 +32,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://nextask-ai.web.app",             # Firebase Hosting
-        "https://nextask-ai.firebaseapp.com",     # Firebase Hosting alt
-        # Cloud Run frontend URL added after deploy
+        "https://vibe2ship-500419-e149a.web.app",             # Firebase Hosting with suffix
+        "https://vibe2ship-500419-e149a.firebaseapp.com",     # Firebase Hosting with suffix alt
+        "https://vibe2ship-500419.web.app",                   # Firebase Hosting standard
+        "https://vibe2ship-500419.firebaseapp.com",           # Firebase Hosting standard alt
     ],
     allow_credentials=True,
     allow_methods=["*"],
