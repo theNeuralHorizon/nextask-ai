@@ -35,6 +35,10 @@ jobs:
         working-directory: backend
         run: python -c "import sys; sys.path.insert(0, '.'); import api_tests.test_api"
 
+      - name: Run pytest diagnostic script
+        working-directory: backend
+        run: python debug_pytest.py
+
       - name: Run pytest test suite
         working-directory: backend
         run: python -m pytest api_tests/test_api.py -v --tb=short
