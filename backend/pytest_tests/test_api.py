@@ -2,6 +2,7 @@
 NexTask API Test Suite
 Full test coverage using FastAPI's TestClient (synchronous)
 """
+
 import os
 import sys
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ client = TestClient(app)
 # ---------------------------------------------------------------------------
 # Health & Config
 # ---------------------------------------------------------------------------
+
 
 def test_health_check():
     """GET /health should always return status=healthy."""
@@ -40,6 +42,7 @@ def test_get_config():
 # ---------------------------------------------------------------------------
 # Tasks
 # ---------------------------------------------------------------------------
+
 
 def test_get_tasks_returns_list():
     """GET /api/tasks should return a list (can be empty or pre-seeded)."""
@@ -81,12 +84,15 @@ def test_approve_alert():
     Response should include status=approved.
     """
     # Ensure there is at least one alert
-    client.post("/api/tasks", json={
-        "title": "Approve Alert Test",
-        "deadline_label": "Tomorrow, 9:00 AM",
-        "estimated_hours": 10.0,
-        "priority": "high",
-    })
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Approve Alert Test",
+            "deadline_label": "Tomorrow, 9:00 AM",
+            "estimated_hours": 10.0,
+            "priority": "high",
+        },
+    )
     alerts = client.get("/api/alerts").json()
     pending = [a for a in alerts if a.get("status") != "dismissed"]
     assert len(pending) >= 1, "No pending alerts to approve"
@@ -103,12 +109,15 @@ def test_dismiss_alert():
     """
     Create a task, get the resulting alert, and dismiss it.
     """
-    client.post("/api/tasks", json={
-        "title": "Dismiss Alert Test Task",
-        "deadline_label": "Tomorrow, 3:00 PM",
-        "estimated_hours": 11.0,
-        "priority": "high",
-    })
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Dismiss Alert Test Task",
+            "deadline_label": "Tomorrow, 3:00 PM",
+            "estimated_hours": 11.0,
+            "priority": "high",
+        },
+    )
     alerts = client.get("/api/alerts").json()
     pending = [a for a in alerts if a.get("status") != "dismissed"]
     assert len(pending) >= 1, "No pending alerts to dismiss"
@@ -124,6 +133,7 @@ def test_dismiss_alert():
 # ---------------------------------------------------------------------------
 # Chat History
 # ---------------------------------------------------------------------------
+
 
 def test_chat_history():
     """
@@ -143,6 +153,7 @@ def test_chat_history():
 # ---------------------------------------------------------------------------
 # Agent Endpoints
 # ---------------------------------------------------------------------------
+
 
 def test_trigger_inbox_triage():
     """POST /api/agents/triage should trigger Gmail inbox triage, cache, and return status."""
@@ -186,7 +197,7 @@ def test_rate_limiting_on_tasks():
         "estimated_hours": 1.0,
         "priority": "low",
     }
-    
+
     # Send requests in a loop until we hit a 429, up to 25 times
     status_codes = []
     for _ in range(25):
@@ -195,7 +206,7 @@ def test_rate_limiting_on_tasks():
         if resp.status_code == 429:
             assert "Rate limit exceeded" in resp.json().get("error", "")
             break
-            
+
     # Assert that we indeed hit a 429 at least once
     assert 429 in status_codes
 
@@ -206,13 +217,13 @@ def test_set_api_key_updates_health_and_config():
     set_resp = client.post("/api/config/key", json={"api_key": "AIzaSyTestKey12345"})
     assert set_resp.status_code == 200
     assert set_resp.json()["status"] == "configured"
-    
+
     # Verify health returns active
     health_resp = client.get("/health")
     assert health_resp.status_code == 200
     assert health_resp.json()["mode"] == "active"
     assert health_resp.json()["api_key"] == "configured"
-    
+
     # Verify config returns demo_mode = False
     config_resp = client.get("/api/config")
     assert config_resp.status_code == 200
@@ -229,10 +240,10 @@ def test_chat_history_formatting_and_alternation():
     import store
     import main
     from main import app, get_gemini_client
-    
+
     # 1. Clear chat history and set up custom sequence
     store._chat_history.clear()
-    
+
     # Pre-seed history with: assistant, assistant, user, user, assistant, user
     store.append_chat("assistant", "Welcome 1")
     store.append_chat("assistant", "Welcome 2")
@@ -240,48 +251,43 @@ def test_chat_history_formatting_and_alternation():
     store.append_chat("user", "Hello 2")
     store.append_chat("assistant", "Response 1")
     store.append_chat("user", "Hello 3")
-    
+
     mock_client = MagicMock()
     mock_response = MagicMock()
     mock_response.text = "Mocked AI Response"
     mock_client.models.generate_content.return_value = mock_response
-    
+
     # Use FastAPI dependency overrides and set the API key global variable
     app.dependency_overrides[get_gemini_client] = lambda: mock_client
     old_key = main._user_api_key
     main._user_api_key = "AIzaSyTestKey12345"
-    
+
     try:
         response = client.post("/api/chat", json={"message": "Hello 4"})
         assert response.status_code == 200
         assert response.json()["response"] == "Mocked AI Response"
-        
+
         # Verify how generate_content was called
         assert mock_client.models.generate_content.called
         call_kwargs = mock_client.models.generate_content.call_args[1]
         contents = call_kwargs["contents"]
-        
+
         # Expected sequence:
         # - The leading "assistant" turns are skipped because they map to "model" and first must be "user".
         # - "Hello 1" and "Hello 2" (both "user") are merged to "Hello 1\nHello 2".
         # - "Response 1" ("assistant" -> "model") is added.
         # - "Hello 3" and the new "Hello 4" are merged to "Hello 3\nHello 4".
-        
+
         assert len(contents) == 3
         assert contents[0].role == "user"
         assert contents[0].parts[0].text == "Hello 1\nHello 2"
-        
+
         assert contents[1].role == "model"
         assert contents[1].parts[0].text == "Response 1"
-        
+
         assert contents[2].role == "user"
         assert contents[2].parts[0].text == "Hello 3\nHello 4"
     finally:
         # Clean up overrides and restore globals
         app.dependency_overrides.clear()
         main._user_api_key = old_key
-
-
-
-
-

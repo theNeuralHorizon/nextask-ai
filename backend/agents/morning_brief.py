@@ -3,17 +3,18 @@ NexTask — Morning Brief Agent
 Generates a rich daily briefing using Gemini 1.5 Pro.
 Summarizes pending tasks, at-risk deadlines, goal slippage, and today's priority stack.
 """
+
 from datetime import datetime
 
 
 def generate_morning_brief(store, gemini_client=None) -> dict:
     """
     Generate a comprehensive daily briefing with AI-enhanced insights.
-    
+
     Args:
         store: The application data store
         gemini_client: Optional Gemini client (uses structured mock if None)
-    
+
     Returns:
         dict: Morning brief with structured sections and narrative summary
     """
@@ -21,21 +22,21 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
     all_tasks = store.get_all_tasks()
     all_goals = store.get_all_goals()
     all_alerts = store.get_all_alerts()
-    
+
     # Analyze task risk levels
     pending_tasks = [t for t in all_tasks if not t.get("completed", False)]
     critical_tasks = [t for t in pending_tasks if t.get("priority") == "critical"]
     high_tasks = [t for t in pending_tasks if t.get("priority") == "high"]
     at_risk_tasks = critical_tasks + high_tasks
-    
+
     # Analyze goals
     low_progress_goals = [g for g in all_goals if g.get("progress", 0) < 30]
-    
+
     # Count active alerts
     active_alerts = [a for a in all_alerts if a.get("status") != "dismissed"]
-    
+
     today = datetime.now()
-    
+
     # Build brief data structure
     brief_data = {
         "date": today.strftime("%A, %B %d, %Y"),
@@ -57,10 +58,15 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
                 "hours": t.get("estimated_hours", 2),
             }
             for i, t in enumerate(
-                sorted(pending_tasks, key=lambda x: (
-                    {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(x.get("priority", "medium"), 2),
-                    x.get("estimated_hours", 2)
-                ))[:5]  # Top 5 priorities
+                sorted(
+                    pending_tasks,
+                    key=lambda x: (
+                        {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(
+                            x.get("priority", "medium"), 2
+                        ),
+                        x.get("estimated_hours", 2),
+                    ),
+                )[:5]  # Top 5 priorities
             )
         ],
         "goals_summary": [
@@ -75,7 +81,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
         ],
         "at_risk_count": len(at_risk_tasks),
     }
-    
+
     # Generate AI narrative if Gemini is available
     if gemini_client and (pending_tasks or all_goals):
         try:
@@ -90,7 +96,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
     else:
         brief_data["narrative"] = _mock_narrative(brief_data)
         brief_data["mode"] = "demo"
-    
+
     # Post brief to chat
     store.append_chat(
         "assistant",
@@ -98,16 +104,18 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
         f"You have {brief_data['metrics']['total_tasks']} pending tasks, "
         f"{brief_data['metrics']['critical_tasks']} marked critical, "
         f"and {brief_data['metrics']['active_alerts']} proactive alerts waiting for your review. "
-        f"\n\n{brief_data['narrative']}"
+        f"\n\n{brief_data['narrative']}",
     )
-    
+
     return brief_data
 
 
-def _generate_ai_narrative(gemini_client, brief_data: dict, at_risk_tasks: list, low_progress_goals: list) -> str:
+def _generate_ai_narrative(
+    gemini_client, brief_data: dict, at_risk_tasks: list, low_progress_goals: list
+) -> str:
     """Generate a rich narrative summary using Gemini 1.5 Pro."""
     from google.genai import types
-    
+
     context = f"""Today is {brief_data['date']}.
     
 Pending Tasks: {brief_data['metrics']['total_tasks']} total
@@ -121,7 +129,7 @@ Top Priority Tasks:
 Goals at Risk (< 30% progress):
 {chr(10).join([f"  - {g['title']}: {g['progress']}% complete" for g in low_progress_goals]) if low_progress_goals else "  None — all goals on track!"}
 """
-    
+
     prompt = f"""You are NexTask, a proactive AI productivity companion. 
 Generate a concise, motivating morning brief (3-4 sentences) that:
 1. Acknowledges the most urgent item
@@ -133,10 +141,12 @@ Be direct, not fluffy. Sound like a smart chief of staff, not a motivational pos
 
 Context:
 {context}"""
-    
+
     response = gemini_client.models.generate_content(
-        model='gemini-1.5-pro',
-        contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+        model="gemini-1.5-pro",
+        contents=[
+            types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+        ],
     )
     return response.text.strip()
 
@@ -146,7 +156,7 @@ def _mock_narrative(brief_data: dict) -> str:
     critical = brief_data["metrics"]["critical_tasks"]
     total = brief_data["metrics"]["total_tasks"]
     at_risk = brief_data["at_risk_count"]
-    
+
     if critical > 0:
         return (
             f"Critical alert: You have {critical} task(s) marked critical today — "

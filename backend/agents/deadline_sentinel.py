@@ -6,6 +6,7 @@ available calendar time and fires alerts when a deadline collision is imminent.
 
 In production this runs as a Cloud Tasks-triggered Cloud Run endpoint.
 """
+
 import uuid
 from datetime import datetime
 from typing import List, Dict
@@ -52,22 +53,24 @@ def analyse_risks(tasks: List[Dict], calendar_free_fn) -> List[Dict]:
         except Exception:
             dl_label = task.get("deadline_label", "soon")
 
-        alerts.append({
-            "id": f"sentinel-{uuid.uuid4().hex[:8]}",
-            "title": f"{badge}: '{task['title']}'",
-            "description": (
-                f"This task requires ~{estimated_hours:.0f} hours of focused work, "
-                f"but only {available_hours:.1f} hours are free before the deadline "
-                f"({dl_label}). Approving will reschedule {int(deficit + 0.5)} hours "
-                f"of flexible meetings to reclaim focus time."
-            ),
-            "type": alert_type,
-            "category": "calendar",
-            "task_id": task["id"],
-            "deficit_hours": deficit,
-            "actionLabel": "Reclaim Focus Time (Approve Rescheduling)",
-            "created_at": datetime.now().isoformat(),
-        })
+        alerts.append(
+            {
+                "id": f"sentinel-{uuid.uuid4().hex[:8]}",
+                "title": f"{badge}: '{task['title']}'",
+                "description": (
+                    f"This task requires ~{estimated_hours:.0f} hours of focused work, "
+                    f"but only {available_hours:.1f} hours are free before the deadline "
+                    f"({dl_label}). Approving will reschedule {int(deficit + 0.5)} hours "
+                    f"of flexible meetings to reclaim focus time."
+                ),
+                "type": alert_type,
+                "category": "calendar",
+                "task_id": task["id"],
+                "deficit_hours": deficit,
+                "actionLabel": "Reclaim Focus Time (Approve Rescheduling)",
+                "created_at": datetime.now().isoformat(),
+            }
+        )
 
     return alerts
 
@@ -80,7 +83,9 @@ def run_sentinel(store_module) -> List[Dict]:
     tasks = store_module.get_all_tasks()
 
     # Only analyse tasks not already alerted or completed
-    tasks_to_check = [t for t in tasks if not t.get("alerted") and not t.get("completed")]
+    tasks_to_check = [
+        t for t in tasks if not t.get("alerted") and not t.get("completed")
+    ]
 
     new_alerts = analyse_risks(tasks_to_check, store_module.calculate_free_hours_before)
 

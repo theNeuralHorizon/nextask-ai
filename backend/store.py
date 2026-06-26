@@ -3,6 +3,7 @@ NexTask In-Memory Data Store
 Replaces Firestore for local/demo mode. All state lives here.
 In production this would be backed by Cloud Firestore.
 """
+
 from datetime import datetime, timedelta
 from typing import List, Dict
 import uuid
@@ -117,17 +118,25 @@ _chat_history: List[Dict] = []
 _last_morning_brief: Dict | None = None
 _last_triage_result: Dict | None = None
 
+
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
 def get_all_tasks() -> List[Dict]:
     return list(_tasks.values())
 
+
 def get_task(task_id: str) -> Dict | None:
     return _tasks.get(task_id)
 
-def create_task(title: str, description: str, deadline_label: str,
-                estimated_hours: float, priority: str) -> Dict:
+
+def create_task(
+    title: str,
+    description: str,
+    deadline_label: str,
+    estimated_hours: float,
+    priority: str,
+) -> Dict:
     task_id = f"task-{uuid.uuid4().hex[:8]}"
     deadline_dt = datetime.now() + timedelta(days=1)
     task = {
@@ -144,14 +153,17 @@ def create_task(title: str, description: str, deadline_label: str,
     _tasks[task_id] = task
     return task
 
+
 def update_task(task_id: str, updates: Dict) -> Dict | None:
     if task_id in _tasks:
         _tasks[task_id].update(updates)
         return _tasks[task_id]
     return None
 
+
 def get_all_goals() -> List[Dict]:
     return list(_goals.values())
+
 
 def update_goal_progress(goal_id: str, delta: int) -> Dict | None:
     if goal_id in _goals:
@@ -161,18 +173,23 @@ def update_goal_progress(goal_id: str, delta: int) -> Dict | None:
         return _goals[goal_id]
     return None
 
+
 def get_calendar_events() -> List[Dict]:
     return _calendar_events
+
 
 def get_flexible_events() -> List[Dict]:
     return [e for e in _calendar_events if e.get("is_flexible")]
 
+
 def get_all_alerts() -> List[Dict]:
     return list(_alerts.values())
+
 
 def add_alert(alert: Dict) -> Dict:
     _alerts[alert["id"]] = alert
     return alert
+
 
 def dismiss_alert(alert_id: str) -> bool:
     if alert_id in _alerts:
@@ -180,11 +197,14 @@ def dismiss_alert(alert_id: str) -> bool:
         return True
     return False
 
+
 def get_chat_history() -> List[Dict]:
     return _chat_history
 
+
 def append_chat(role: str, content: str):
     _chat_history.append({"role": role, "content": content})
+
 
 def calculate_free_hours_before(deadline_iso: str) -> float:
     """Compute rough free hours between now and a deadline."""
@@ -211,15 +231,19 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
     available = working_days * 8 - busy_hours
     return max(0.0, available)
 
+
 def get_morning_brief() -> Dict | None:
     return _last_morning_brief
+
 
 def set_morning_brief(brief: Dict):
     global _last_morning_brief
     _last_morning_brief = brief
 
+
 def get_triage_result() -> Dict | None:
     return _last_triage_result
+
 
 def set_triage_result(result: Dict):
     global _last_triage_result

@@ -44,15 +44,23 @@ async def handle_voice_websocket(  # noqa: C901
     try:
         # Initial handshake status message
         if client:
-            await websocket.send_text(json.dumps({
-                "type": "status",
-                "text": "Voice engine connected — start speaking!",
-            }))
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "status",
+                        "text": "Voice engine connected — start speaking!",
+                    }
+                )
+            )
         else:
-            await websocket.send_text(json.dumps({
-                "type": "status",
-                "text": "Demo mode active — configure Gemini API key for live voice processing.",
-            }))
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "status",
+                        "text": "Demo mode active — configure Gemini API key for live voice processing.",
+                    }
+                )
+            )
 
         while True:
             # 30-second idle timeout keeps the connection alive with a ping
@@ -81,10 +89,14 @@ async def handle_voice_websocket(  # noqa: C901
                 # ── End of speech: process accumulated audio ────────────
                 if msg_type == "end_of_speech":
                     if not audio_buffer:
-                        await websocket.send_text(json.dumps({
-                            "type": "error",
-                            "text": "No audio received. Please try speaking again.",
-                        }))
+                        await websocket.send_text(
+                            json.dumps(
+                                {
+                                    "type": "error",
+                                    "text": "No audio received. Please try speaking again.",
+                                }
+                            )
+                        )
                         continue
 
                     audio_data = bytes(audio_buffer)
@@ -92,15 +104,19 @@ async def handle_voice_websocket(  # noqa: C901
 
                     # Demo mode: return canned response
                     if not client:
-                        await websocket.send_text(json.dumps({
-                            "type": "response",
-                            "text": (
-                                "I am running in Demo Mode. "
-                                "Add your Gemini API key in the Settings tab to enable "
-                                "live voice processing with real AI reasoning."
-                            ),
-                            "demo": True,
-                        }))
+                        await websocket.send_text(
+                            json.dumps(
+                                {
+                                    "type": "response",
+                                    "text": (
+                                        "I am running in Demo Mode. "
+                                        "Add your Gemini API key in the Settings tab to enable "
+                                        "live voice processing with real AI reasoning."
+                                    ),
+                                    "demo": True,
+                                }
+                            )
+                        )
                         continue
 
                     # Live mode: send audio to Gemini 2.0 Flash multimodal
@@ -140,18 +156,26 @@ async def handle_voice_websocket(  # noqa: C901
                             else "I received your audio but couldn't generate a response. Please try again."
                         )
 
-                        await websocket.send_text(json.dumps({
-                            "type": "response",
-                            "text": response_text,
-                            "demo": False,
-                        }))
+                        await websocket.send_text(
+                            json.dumps(
+                                {
+                                    "type": "response",
+                                    "text": response_text,
+                                    "demo": False,
+                                }
+                            )
+                        )
 
                     except Exception as gemini_err:  # noqa: BLE001
                         err_msg = str(gemini_err)[:160]
-                        await websocket.send_text(json.dumps({
-                            "type": "error",
-                            "text": f"Gemini processing error: {err_msg}",
-                        }))
+                        await websocket.send_text(
+                            json.dumps(
+                                {
+                                    "type": "error",
+                                    "text": f"Gemini processing error: {err_msg}",
+                                }
+                            )
+                        )
 
                 # ── Cancel / barge-in: discard buffer ──────────────────
                 elif msg_type == "cancel":
@@ -166,9 +190,13 @@ async def handle_voice_websocket(  # noqa: C901
         pass  # Client disconnected cleanly
     except Exception:  # noqa: BLE001
         try:
-            await websocket.send_text(json.dumps({
-                "type": "error",
-                "text": "Voice session encountered an unexpected error. Please refresh.",
-            }))
+            await websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "text": "Voice session encountered an unexpected error. Please refresh.",
+                    }
+                )
+            )
         except Exception:  # noqa: BLE001
             pass
