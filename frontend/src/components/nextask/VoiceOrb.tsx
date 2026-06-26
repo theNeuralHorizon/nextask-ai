@@ -22,6 +22,7 @@ const LABEL: Record<OrbStatus, string> = {
 export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
   const [status, setStatus] = useState<OrbStatus>("idle");
   const [transcript, setTranscript] = useState<string>("");
+  const [heard, setHeard] = useState<string>(""); // What the AI heard/transcribed
   const [error, setError] = useState<string | null>(null);
   const [isWsConnected, setIsWsConnected] = useState(false);
 
@@ -86,20 +87,28 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
         const msg = JSON.parse(event.data as string) as {
           type: string;
           text?: string;
+          heard?: string;
           demo?: boolean;
         };
 
         switch (msg.type) {
           case "thinking":
             setStatus("thinking");
-            setTranscript("NexTask is processing...");
+            setTranscript("NexTask is processing your request…");
             break;
 
           case "response":
             setTranscript("");
+            // Show what was heard (transcript)
+            if (msg.heard) {
+              setHeard(msg.heard);
+              // Clear heard display after 8 seconds
+              setTimeout(() => setHeard(""), 8000);
+            }
             if (msg.text) {
               speakFnRef.current?.(msg.text);
-              onResponseRef.current("", msg.text);
+              // Pass heard text and response to parent (for chat logging)
+              onResponseRef.current(msg.heard ?? "", msg.text);
             }
             break;
 
@@ -219,6 +228,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
   // ── startRecording ────────────────────────────────────────────────────────
   const startRecording = useCallback(async () => {
     setError(null);
+    setHeard("");
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("Microphone API not supported.");
@@ -266,7 +276,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
 
       recorder.start(150);
       setStatus("listening");
-      setTranscript("Listening…");
+      setTranscript("Listening… speak now");
       drawWaveform();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Microphone access denied.";
@@ -383,12 +393,20 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
           />
         </div>
 
-        {/* Transcript or Instructions */}
-        {transcript ? (
+        {/* What the AI Heard (transcript) */}
+        {heard && (
+          <div className="mt-2 text-left bg-accent/[0.05] border border-accent/15 rounded-lg px-3 py-2 space-y-0.5">
+            <p className="text-[9px] font-mono uppercase tracking-widest text-accent">You said</p>
+            <p className="text-[11px] text-muted-foreground italic leading-snug">"{heard}"</p>
+          </div>
+        )}
+
+        {/* Processing / Speaking transcript */}
+        {transcript && !heard ? (
           <p className="text-[11px] text-muted-foreground italic bg-white/[0.02] border border-white/5 py-1.5 px-3 rounded-lg max-h-12 overflow-y-auto mt-2 leading-snug">
-            "{transcript}"
+            {transcript}
           </p>
-        ) : (
+        ) : !transcript && !heard && (
           <p className="text-[10px] text-dim font-mono uppercase tracking-wider mt-1">
             {isWsConnected ? "Tap to converse" : "Connecting voice..."}
           </p>

@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { VoiceOrb } from "./VoiceOrb";
 import { cn } from "@/lib/utils";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
 export interface AlertItem {
   id: string;
@@ -10,11 +12,18 @@ export interface AlertItem {
   actionLabel?: string;
 }
 
+interface AgentStatus {
+  status: "idle" | "running" | "listening" | "error";
+  last_run: string | null;
+  last_result: string;
+  last_run_display: string;
+}
+
 interface AgentRailProps {
   alerts: AlertItem[];
   onAlertApprove: (id: string) => Promise<void>;
   onAlertDismiss: (id: string) => Promise<void>;
-  onVoiceResponse: () => void;
+  onVoiceResponse: (heard: string, response: string) => void;
   tasksCount: number;
   lastSyncSeconds: number;
 }
@@ -28,6 +37,28 @@ export function AgentRail({
   lastSyncSeconds,
 }: AgentRailProps) {
   const [actioning, setActioning] = useState<Set<string>>(new Set());
+  const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
+  const [statusError, setStatusError] = useState(false);
+
+  // Poll real agent status from backend every 4 seconds
+  useEffect(() => {
+    const fetchStatus = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/agents/status`);
+        if (res.ok) {
+          const data = await res.json();
+          setAgentStatus(data);
+          setStatusError(false);
+        }
+      } catch {
+        setStatusError(true);
+      }
+    };
+
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 4000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleApproveClick = async (id: string) => {
     setActioning((s) => new Set(s).add(id));
@@ -50,36 +81,74 @@ export function AgentRail({
   };
 
   // Compute dynamic telemetry values from actual state
-  const riskScore = alerts.length > 0 ? "Elevated" : "Minimal";
-  const riskTone = alerts.length > 0 ? "warn" : "accent";
-  
-  const lastSyncText = 
+  const lastSyncText =
     lastSyncSeconds < 5 ? "Just now" :
     lastSyncSeconds < 60 ? `${lastSyncSeconds}s ago` :
     `${Math.floor(lastSyncSeconds / 60)}m ago`;
 
   const telemetryData = [
     { label: "Active Risks", value: alerts.length.toString(), tone: alerts.length > 0 ? "warn" : ("dim" as const) },
-    { label: "Risk Score", value: riskScore, tone: riskTone },
+    { label: "Risk Score", value: alerts.length > 0 ? "Elevated" : "Minimal", tone: alerts.length > 0 ? "warn" : ("accent" as const) },
     { label: "Pending Tasks", value: tasksCount.toString(), tone: "accent" as const },
     { label: "Last Sync", value: lastSyncText, tone: ("dim" as const) },
   ];
 
-  // Dynamic thinking trace based on live system state
-  let thinkingTraceText = "All engines nominal. Scanning inbox and calendar in background for scheduling conflicts.";
-  if (alerts.length > 0) {
-    const primaryAlert = alerts[0];
-    if (primaryAlert.category === "calendar") {
-      thinkingTraceText = `Detected conflict: Engineering sync overlaps with budget deadlines. Drafted focus block rescheduling proposal.`;
-    } else if (primaryAlert.category === "task") {
-      thinkingTraceText = `Analyzed task load: "${primaryAlert.title.replace("✨ ", "")}" has high estimated hours relative to free calendar slots. Recommend split.`;
-    } else if (primaryAlert.category === "goal") {
-      thinkingTraceText = `Habit slippage: Learning milestones lagging behind target date. Prepared calendar study block recommendation.`;
+  // Build a real thinking trace from live agent status
+  const buildThinkingTrace = (): string => {
+    const agentNames: Record<string, string> = {
+      sentinel: "Deadline Sentinel",
+      triage: "Inbox Triage Agent",
+      brief: "Morning Brief Agent",
+      voice: "Voice AI",
+    };
+
+    // Find the most recently active agent
+    const activeAgent = Object.entries(agentStatus).find(
+      ([, s]) => s.status === "running" || s.status === "listening"
+    );
+
+    if (activeAgent) {
+      const [key, s] = activeAgent;
+      return `${agentNames[key] || key}: ${s.last_result}`;
     }
-  }
+
+    // Find the most recently completed agent
+    const recentAgents = Object.entries(agentStatus)
+      .filter(([, s]) => s.last_run !== null)
+      .sort((a, b) => {
+        const ta = new Date(a[1].last_run!).getTime();
+        const tb = new Date(b[1].last_run!).getTime();
+        return tb - ta;
+      });
+
+    if (recentAgents.length > 0) {
+      const [key, s] = recentAgents[0];
+      return `${agentNames[key] || key} (${s.last_run_display}): ${s.last_result}`;
+    }
+
+    if (alerts.length > 0) {
+      const primary = alerts[0];
+      if (primary.category === "calendar") {
+        return "Sentinel: Calendar conflict detected — engineering sync overlaps with deadline block. Reschedule proposal drafted.";
+      } else if (primary.category === "task") {
+        return `Sentinel: High-risk task "${primary.title.replace("✨ ", "")}" — estimated hours exceed available free time. Action required.`;
+      } else if (primary.category === "goal") {
+        return "Sentinel: Goal slippage detected — learning milestones behind target. Study block recommendation prepared.";
+      }
+    }
+
+    return "All agents nominal. Scanning inbox, calendar, and task deadlines in the background.";
+  };
+
+  const thinkingTraceText = buildThinkingTrace();
+
+  // Check if any agent is running
+  const isAnyAgentRunning = Object.values(agentStatus).some(
+    (s) => s.status === "running" || s.status === "listening"
+  );
 
   return (
-    <aside className="w-80 shrink-0 border-r border-white/5 flex flex-col p-6 gap-8 overflow-y-auto bg-background">
+    <aside className="w-80 shrink-0 border-r border-white/5 flex flex-col p-6 gap-8 overflow-y-auto bg-background" aria-label="Agent telemetry and risk alerts">
       {/* Voice Orb */}
       <VoiceOrb onResponseReceived={onVoiceResponse} />
 
@@ -101,6 +170,48 @@ export function AgentRail({
           ))}
         </div>
       </div>
+
+      {/* Real Agent Status Grid */}
+      {Object.keys(agentStatus).length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em] px-1">
+            Agent Status
+          </h3>
+          <div className="space-y-1.5">
+            {Object.entries(agentStatus).map(([key, s]) => {
+              const agentNames: Record<string, string> = {
+                sentinel: "Sentinel",
+                triage: "Inbox AI",
+                brief: "Brief AI",
+                voice: "Voice AI",
+              };
+              const isRunning = s.status === "running" || s.status === "listening";
+              return (
+                <div key={key} className="flex items-center justify-between p-2.5 rounded-md bg-white/[0.02] ring-1 ring-white/5 gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={cn(
+                      "size-1.5 rounded-full shrink-0",
+                      isRunning && "bg-accent animate-pulse",
+                      s.status === "idle" && "bg-success",
+                      s.status === "error" && "bg-critical",
+                      !s.last_run && "bg-dim",
+                    )} />
+                    <span className="text-[10px] font-mono text-muted-foreground truncate">
+                      {agentNames[key] || key}
+                    </span>
+                  </div>
+                  <span className={cn(
+                    "text-[9px] font-mono shrink-0",
+                    isRunning ? "text-accent" : "text-dim",
+                  )}>
+                    {isRunning ? "RUNNING" : s.last_run_display}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Proactive Risk Alerts Section */}
       <div className="space-y-3">
@@ -165,13 +276,19 @@ export function AgentRail({
         </div>
       </div>
 
-      {/* Bottom Thinking Trace */}
+      {/* Bottom Thinking Trace — now powered by real agent status */}
       <div className="mt-auto p-3 rounded-lg bg-accent/[0.04] ring-1 ring-accent/15 space-y-1.5">
         <div className="flex items-center gap-1.5">
-          <span className="size-1.5 bg-accent rounded-full animate-pulse" />
+          <span className={cn(
+            "size-1.5 rounded-full",
+            isAnyAgentRunning ? "bg-accent animate-ping" : "bg-accent animate-pulse",
+          )} />
           <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-accent">
-            Thinking Trace
+            {isAnyAgentRunning ? "Agent Running" : "Thinking Trace"}
           </span>
+          {statusError && (
+            <span className="ml-auto text-[9px] text-critical font-mono">offline</span>
+          )}
         </div>
         <p className="text-[11px] text-muted-foreground leading-relaxed">
           {thinkingTraceText}

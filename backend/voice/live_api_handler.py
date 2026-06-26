@@ -3,29 +3,56 @@ NexTask Voice WebSocket Handler — Gemini Multimodal Audio Bridge
 
 Receives raw audio chunks from the frontend via WebSocket, accumulates
 them, then sends the full audio blob to Gemini 2.0 Flash for multimodal
-processing and returns a natural-language text response.
+processing. Returns BOTH the transcribed text (what was heard) and the
+AI's task-aware response, and logs the conversation to chat history.
 """
 
 import asyncio
 import json
 from typing import Optional
 
+
 from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
 
-VOICE_SYSTEM_PROMPT = (
-    "You are NexTask AI, a proactive productivity companion embedded in a smart dashboard. "
-    "The user is speaking to you via voice, so keep ALL responses concise — maximum 2-3 sentences. "
-    "Be direct, warm, and action-oriented. "
-    "You help users: create and prioritize tasks, manage deadlines, reschedule calendar events "
-    "intelligently, track goal progress, and get quick status updates. "
-    "Never use markdown formatting — your response will be spoken aloud."
-)
+
+def _build_task_context(store_module) -> str:
+    """Build a concise task/goal context string for the AI system prompt."""
+    try:
+        tasks = store_module.get_all_tasks()
+        goals = store_module.get_all_goals()
+
+        pending = [t for t in tasks if not t.get("completed", False)]
+        # Top 5 by priority
+        priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        top_tasks = sorted(
+            pending,
+            key=lambda t: priority_order.get(t.get("priority", "medium"), 2),
+        )[:5]
+
+        task_lines = [
+            f"  [{t.get('priority','medium').upper()}] {t['title']} — due {t.get('deadline_label','TBD')}, "
+            f"est. {t.get('estimated_hours', 2)}h"
+            for t in top_tasks
+        ]
+        goal_lines = [
+            f"  {g['title']}: {g.get('progress', 0)}% complete"
+            for g in goals
+        ]
+
+        context = "CURRENT TASKS:\n"
+        context += "\n".join(task_lines) if task_lines else "  (none)"
+        context += "\n\nGOALS:\n"
+        context += "\n".join(goal_lines) if goal_lines else "  (none)"
+        return context
+    except Exception:
+        return "(task context unavailable)"
 
 
 async def handle_voice_websocket(  # noqa: C901
     websocket: WebSocket,
     client: Optional[object],
+    store_module=None,
 ) -> None:
     """
     Handle a real-time voice session over WebSocket.
@@ -35,7 +62,7 @@ async def handle_voice_websocket(  # noqa: C901
       - Client sends JSON text: {"type": "end_of_speech"} when done speaking
       - Client sends JSON text: {"type": "cancel"} for barge-in reset
       - Server sends JSON: {"type": "thinking"} when processing begins
-      - Server sends JSON: {"type": "response", "text": "..."} with AI reply
+      - Server sends JSON: {"type": "response", "text": "...", "heard": "..."} with AI reply
       - Server sends JSON: {"type": "error", "text": "..."} on failure
     """
     await websocket.accept()
@@ -57,7 +84,7 @@ async def handle_voice_websocket(  # noqa: C901
                 json.dumps(
                     {
                         "type": "status",
-                        "text": "Demo mode active — configure Gemini API key for live voice processing.",
+                        "text": "Demo mode active — voice is available once API key is set in backend .env.",
                     }
                 )
             )
@@ -110,21 +137,41 @@ async def handle_voice_websocket(  # noqa: C901
                                     "type": "response",
                                     "text": (
                                         "I am running in Demo Mode. "
-                                        "Add your Gemini API key in the Settings tab to enable "
+                                        "The Gemini API key is set in the backend .env file to enable "
                                         "live voice processing with real AI reasoning."
                                     ),
+                                    "heard": "",
                                     "demo": True,
                                 }
                             )
                         )
                         continue
 
-                    # Live mode: send audio to Gemini 2.0 Flash multimodal
+                    # Live mode: send audio + task context to Gemini
                     try:
                         await websocket.send_text(json.dumps({"type": "thinking"}))
 
-                        # Determine MIME type — prefer opus, fall back to webm
+                        # Build task context for task-aware responses
+                        task_context = _build_task_context(store_module) if store_module else ""
+
                         mime = "audio/webm;codecs=opus"
+
+                        # Ask Gemini to both transcribe AND respond with task awareness
+                        full_prompt = (
+                            "You are NexTask AI, embedded in a smart productivity dashboard. "
+                            "A user just spoke to you via voice. "
+                            "Your job is to:\n"
+                            "1. Transcribe exactly what you heard (field 'heard')\n"
+                            "2. Give a helpful, concise response (2-3 sentences) based on their request "
+                            "and their current task context (field 'response')\n"
+                            "Your response will be spoken aloud — NO markdown, NO bullet points.\n"
+                            "Be direct, warm, and action-oriented.\n\n"
+                            f"USER'S CURRENT CONTEXT:\n{task_context}\n\n"
+                            "Respond ONLY with valid JSON in exactly this format "
+                            "(no markdown fences, no extra text):\n"
+                            '{"heard": "<exact transcription of what you heard>", '
+                            '"response": "<your helpful 2-3 sentence response>"}'
+                        )
 
                         response = client.models.generate_content(  # type: ignore[attr-defined]
                             model="gemini-2.0-flash",
@@ -135,32 +182,50 @@ async def handle_voice_websocket(  # noqa: C901
                                         data=audio_data,
                                         mime_type=mime,
                                     ),
-                                    types.Part.from_text(
-                                        text=(
-                                            "Listen to this voice message and respond helpfully. "
-                                            "Keep your response to 2-3 sentences — it will be spoken aloud."
-                                        ),
-                                    ),
+                                    types.Part.from_text(text=full_prompt),
                                 ],
                             ),
                             config=types.GenerateContentConfig(
-                                system_instruction=VOICE_SYSTEM_PROMPT,
                                 temperature=0.7,
-                                max_output_tokens=300,
+                                max_output_tokens=400,
                             ),
                         )
 
-                        response_text: str = (
-                            response.text
-                            if response.text
-                            else "I received your audio but couldn't generate a response. Please try again."
-                        )
+                        raw = (response.text or "").strip()
+
+                        # Parse JSON response
+                        heard_text = ""
+                        response_text = raw
+
+                        try:
+                            # Strip markdown code fences if present
+                            if raw.startswith("```"):
+                                raw = raw.split("```")[1]
+                                if raw.startswith("json"):
+                                    raw = raw[4:]
+                            parsed = json.loads(raw.strip())
+                            heard_text = parsed.get("heard", "")
+                            response_text = parsed.get("response", raw)
+                        except (json.JSONDecodeError, KeyError):
+                            # If JSON parsing fails, use raw text as response
+                            heard_text = ""
+                            response_text = raw if raw else "I received your audio but couldn't generate a response. Please try again."
+
+                        # Log voice conversation to chat history
+                        if store_module:
+                            if heard_text:
+                                store_module.append_chat("user", f"[Voice] {heard_text}")
+                            store_module.append_chat("assistant", response_text)
+                            # Update agent status
+                            if hasattr(store_module, "update_agent_status"):
+                                store_module.update_agent_status("voice", f"Processed: \"{heard_text[:60]}\"" if heard_text else "Processed audio")
 
                         await websocket.send_text(
                             json.dumps(
                                 {
                                     "type": "response",
                                     "text": response_text,
+                                    "heard": heard_text,
                                     "demo": False,
                                 }
                             )

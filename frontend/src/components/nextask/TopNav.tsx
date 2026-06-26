@@ -10,7 +10,6 @@ interface TopNavProps {
   onOpenFocus: () => void;
   onOpenCopilot: () => void;
   onOpenA11y: () => void;
-  onOpenSettings: () => void;
 }
 
 export function TopNav({
@@ -20,7 +19,6 @@ export function TopNav({
   onOpenFocus,
   onOpenCopilot,
   onOpenA11y,
-  onOpenSettings,
 }: TopNavProps) {
   const [idx, setIdx] = useState(0);
   const [time, setTime] = useState("");
@@ -126,27 +124,18 @@ export function TopNav({
           </span>
         </div>
 
-        {/* Credentials Mode Badge */}
-        <button
-          onClick={onOpenSettings}
+        {/* API Key Status Badge — non-interactive, shows backend state */}
+        <div
           className={cn(
-            "text-[10px] font-mono uppercase tracking-[0.18em] px-2.5 py-1.5 rounded-md ring-1 transition-all active:scale-95 cursor-pointer hidden md:inline-block",
+            "text-[10px] font-mono uppercase tracking-[0.18em] px-2.5 py-1.5 rounded-md ring-1 hidden md:inline-block",
             isDemoMode
-              ? "bg-critical/5 text-critical ring-critical/20 hover:bg-critical/10"
-              : "bg-success/5 text-success ring-success/20 hover:bg-success/10"
+              ? "bg-critical/5 text-critical ring-critical/20"
+              : "bg-success/5 text-success ring-success/20"
           )}
+          title={isDemoMode ? "Backend API key not set in .env" : "Gemini API active via backend .env"}
         >
           {isDemoMode ? "DEMO" : "GEMINI"}
-        </button>
-
-        {/* User initials trigger settings */}
-        <button
-          onClick={onOpenSettings}
-          className="size-8 rounded-full bg-surface-2 ring-1 ring-white/10 flex items-center justify-center text-[10px] font-mono text-muted-foreground hover:text-white transition-colors cursor-pointer"
-          title="API settings"
-        >
-          KS
-        </button>
+        </div>
       </div>
     </nav>
   );

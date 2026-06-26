@@ -291,3 +291,38 @@ def test_chat_history_formatting_and_alternation():
         # Clean up overrides and restore globals
         app.dependency_overrides.clear()
         main._user_api_key = old_key
+
+
+def test_inbox_emails_endpoint():
+    """GET /api/agents/inbox/emails should return enriched email list from backend."""
+    response = client.get("/api/agents/inbox/emails")
+    assert response.status_code == 200
+    emails = response.json()
+    assert isinstance(emails, list)
+    assert len(emails) > 0
+    # Each email should have required fields for InboxTriage frontend component
+    first = emails[0]
+    assert "id" in first
+    assert "from" in first
+    assert "subject" in first
+    assert "quote" in first
+    assert "commitment" in first
+    assert "time" in first
+
+
+def test_agents_status_endpoint():
+    """GET /api/agents/status should return status for all background agents."""
+    response = client.get("/api/agents/status")
+    assert response.status_code == 200
+    status = response.json()
+    assert isinstance(status, dict)
+    # Must include all four agents
+    assert "sentinel" in status
+    assert "triage" in status
+    assert "brief" in status
+    assert "voice" in status
+    # Each agent entry should have required fields
+    for agent_key, agent_data in status.items():
+        assert "status" in agent_data
+        assert "last_result" in agent_data
+        assert "last_run_display" in agent_data

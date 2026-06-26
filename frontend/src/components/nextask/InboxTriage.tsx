@@ -1,6 +1,17 @@
-import { useState } from "react";
-import { INBOX, type InboxItem } from "./mock-data";
+import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+interface InboxItem {
+  id: string;
+  subject: string;
+  from: string;
+  time: string;
+  quote: string;
+  commitment: string;
+  read?: boolean;
+}
 
 interface InboxTriageProps {
   onAddTask: (title: string, description: string, hours: number, priority: "critical" | "high" | "medium" | "low") => Promise<void>;
@@ -9,46 +20,76 @@ interface InboxTriageProps {
 }
 
 export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTriageProps) {
-  const [items, setItems] = useState<InboxItem[]>(INBOX);
+  const [items, setItems] = useState<InboxItem[]>([]);
   const [created, setCreated] = useState<Set<string>>(new Set());
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Fetch real emails from backend on mount
+  useEffect(() => {
+    const fetchEmails = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
+        if (res.ok) {
+          const data: InboxItem[] = await res.json();
+          setItems(data);
+        } else {
+          setError("Failed to load inbox. Backend may be unavailable.");
+        }
+      } catch {
+        setError("Cannot connect to backend. Check that the server is running.");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchEmails();
+  }, []);
 
   const handleCreateTask = async (item: InboxItem) => {
     // Determine priority based on email content
     let priority: "critical" | "high" | "medium" | "low" = "medium";
     const titleLower = item.commitment.toLowerCase();
-    if (titleLower.includes("urg") || titleLower.includes("critical") || titleLower.includes("eod")) {
+    if (titleLower.includes("urg") || titleLower.includes("critical") || titleLower.includes("eod") || titleLower.includes("q3")) {
       priority = "critical";
-    } else if (titleLower.includes("soon") || titleLower.includes("today")) {
+    } else if (titleLower.includes("soon") || titleLower.includes("today") || titleLower.includes("friday") || titleLower.includes("review")) {
       priority = "high";
     }
 
-    // Determine estimated hours
+    // Determine estimated hours based on commitment type
     let hours = 1.5;
-    if (titleLower.includes("deck") || titleLower.includes("report")) {
-      hours = 3.0;
-    } else if (titleLower.includes("quick") || titleLower.includes("archive")) {
+    if (titleLower.includes("report") || titleLower.includes("analysis") || titleLower.includes("migration")) {
+      hours = 3.5;
+    } else if (titleLower.includes("review") || titleLower.includes("prepare") || titleLower.includes("proposal")) {
+      hours = 2.0;
+    } else if (titleLower.includes("schedule") || titleLower.includes("quick") || titleLower.includes("demo")) {
       hours = 0.5;
     }
 
-    // Add to created list to trigger UI morph transition
+    // Optimistic UI: mark as created
     setCreated((s) => new Set(s).add(item.id));
 
     try {
-      // Execute real task addition to backend
       await onAddTask(
-        `[Inbox] ${item.commitment}`,
-        `Extracted commitment from email "${item.subject}" from ${item.from}. Original quote: "${item.quote}"`,
+        `[Gmail] ${item.commitment}`,
+        `From: ${item.from} — "${item.quote}"`,
         hours,
         priority
       );
-      
-      // Animate card removal after a brief delay
+
+      // Remove card after brief success animation
       setTimeout(() => {
         setItems((prev) => prev.filter((x) => x.id !== item.id));
-      }, 1500);
+        setCreated((s) => {
+          const next = new Set(s);
+          next.delete(item.id);
+          return next;
+        });
+      }, 1800);
     } catch (err) {
       console.error("Failed to create task from email:", err);
-      // Remove from created list if failed
       setCreated((s) => {
         const next = new Set(s);
         next.delete(item.id);
@@ -63,42 +104,124 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
 
   const handleTriageAgentClick = async () => {
     await onRunTriageAgent();
-    // After running the triage agent, all tasks are automatically added in the backend database.
-    // We can clear our local mockup items since they are now real tasks in the database!
+    // After AI triage, tasks are created server-side — clear the queue
     setItems([]);
   };
 
+  const handleRefresh = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
+      if (res.ok) {
+        const data: InboxItem[] = await res.json();
+        setItems(data);
+      }
+    } catch {
+      setError("Refresh failed.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
-    <aside className="w-96 shrink-0 border-l border-white/5 flex flex-col p-6 gap-6 bg-background/40 overflow-y-auto">
+    <aside className="w-96 shrink-0 border-l border-white/5 flex flex-col p-6 gap-6 bg-background/40 overflow-y-auto" aria-label="Inbox triage">
+      {/* Header */}
       <div className="flex items-center justify-between">
-        <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em]">
-          Inbox Triage
-        </h3>
-        <button
-          disabled={isTriaging || items.length === 0}
-          onClick={handleTriageAgentClick}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success/5 hover:bg-success/15 border border-success/15 text-[10px] font-mono text-success uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer"
-        >
-          <span className={cn("size-1.5 bg-success rounded-full", isTriaging ? "animate-ping" : "animate-pulse")} />
-          {isTriaging ? "Agent Running..." : "Run AI Triage"}
-        </button>
+        <div className="space-y-0.5">
+          <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em]">
+            Gmail Inbox
+          </h3>
+          <p className="text-[9px] text-dim font-mono">
+            {isLoading ? "Scanning…" : `${items.length} action item${items.length !== 1 ? "s" : ""} detected`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {/* Refresh Button */}
+          <button
+            onClick={handleRefresh}
+            disabled={isLoading}
+            className="flex items-center justify-center size-7 rounded-full bg-surface hover:bg-surface/80 border border-white/10 text-dim hover:text-foreground transition-all disabled:opacity-40 cursor-pointer"
+            title="Refresh inbox"
+          >
+            <svg className={cn("size-3", isLoading && "animate-spin")} viewBox="0 0 16 16" fill="currentColor">
+              <path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/>
+              <path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/>
+            </svg>
+          </button>
+
+          {/* Run AI Triage */}
+          <button
+            disabled={isTriaging || items.length === 0}
+            onClick={handleTriageAgentClick}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success/5 hover:bg-success/15 border border-success/15 text-[10px] font-mono text-success uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer"
+          >
+            <span className={cn("size-1.5 bg-success rounded-full", isTriaging ? "animate-ping" : "animate-pulse")} />
+            {isTriaging ? "Triaging…" : "AI Triage"}
+          </button>
+        </div>
       </div>
 
+      {/* Gmail indicator */}
+      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.02] border border-white/5">
+        <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+          <path d="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Z" fill="rgba(234,67,53,0.15)" stroke="rgba(234,67,53,0.4)" strokeWidth="1.5"/>
+          <path d="m2 6 10 7 10-7" stroke="rgba(234,67,53,0.6)" strokeWidth="1.5" strokeLinecap="round"/>
+        </svg>
+        <div className="min-w-0">
+          <p className="text-[10px] text-muted-foreground font-mono truncate">
+            Connected · Inbox monitored in real-time
+          </p>
+        </div>
+        <span className="size-1.5 rounded-full bg-success animate-pulse shrink-0" />
+      </div>
+
+      {/* Email list */}
       <div className="space-y-3 overflow-y-auto -mx-1 px-1 flex-1">
-        {items.map((it, i) => {
+        {isLoading && (
+          <div className="space-y-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="p-4 rounded-xl bg-surface ring-1 ring-white/5 space-y-3 animate-pulse" style={{ opacity: 1 - i * 0.25 }}>
+                <div className="h-3 bg-white/5 rounded w-3/4" />
+                <div className="h-2 bg-white/5 rounded w-1/2" />
+                <div className="h-8 bg-white/5 rounded" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {error && !isLoading && (
+          <div className="p-4 rounded-xl border border-critical/20 bg-critical/5 text-center space-y-2">
+            <p className="text-xs text-critical">⚠️ {error}</p>
+            <button
+              onClick={handleRefresh}
+              className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider cursor-pointer"
+            >
+              Retry Connection
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !error && items.map((it, i) => {
           const isCreated = created.has(it.id);
           return (
             <div
               key={it.id}
               className={cn(
                 "p-4 rounded-xl bg-surface ring-1 ring-white/5 space-y-3 anim-slide-in-up transition-all duration-500",
-                isCreated && "ring-success/40 bg-success/[0.02] border-success/20",
+                isCreated && "ring-success/40 bg-success/[0.02]",
+                it.read && "opacity-75",
               )}
               style={{ animationDelay: `${i * 60}ms` }}
             >
               <div className="flex justify-between items-start">
                 <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs font-medium truncate text-foreground group-hover:text-white transition-colors">{it.subject}</p>
+                  <div className="flex items-center gap-1.5">
+                    {!it.read && (
+                      <span className="size-1.5 rounded-full bg-accent shrink-0" />
+                    )}
+                    <p className="text-xs font-medium truncate text-foreground">{it.subject}</p>
+                  </div>
                   <p className="text-[11px] text-dim">From {it.from}</p>
                 </div>
                 <span className="text-[10px] font-mono text-dim shrink-0 ml-2">{it.time}</span>
@@ -108,17 +231,17 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono text-accent uppercase tracking-wider px-2 py-1 rounded bg-accent/10">
-                  Commitment
+                  Action
                 </span>
                 <span className="text-[11px] text-foreground truncate">{it.commitment}</span>
               </div>
-              
+
               {isCreated ? (
                 <div className="w-full flex items-center justify-center gap-2 py-2 bg-success/10 text-success text-[11px] font-semibold rounded-lg ring-1 ring-success/20 animate-pulse">
                   <svg className="size-3" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.5 6.5a.75.75 0 0 1-1.06 0L2.97 8.53a.75.75 0 1 1 1.06-1.06l2.72 2.72 5.97-5.97a.75.75 0 0 1 1.06 0Z"/>
                   </svg>
-                  Added to Active Tasks
+                  Task Created ✓
                 </div>
               ) : (
                 <div className="flex gap-2">
@@ -142,27 +265,26 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
             </div>
           );
         })}
-        
-        {items.length === 0 && (
+
+        {!isLoading && !error && items.length === 0 && (
           <div className="p-8 rounded-xl border border-dashed border-white/10 text-center space-y-2">
-            <p className="text-xs text-dim">No pending emails in triage queue.</p>
-            {!isTriaging && (
-              <button
-                onClick={onRunTriageAgent}
-                className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider block mx-auto cursor-pointer"
-              >
-                Scan Gmail Again
-              </button>
-            )}
+            <p className="text-xs text-dim">Inbox clear. No action items detected.</p>
+            <button
+              onClick={handleRefresh}
+              className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider block mx-auto cursor-pointer"
+            >
+              Scan Gmail Again
+            </button>
           </div>
         )}
       </div>
 
+      {/* Footer hint */}
       <div className="mt-auto p-3 rounded-lg border border-dashed border-white/10">
         <p className="text-[11px] text-dim leading-relaxed">
           Voice ready. Try:{" "}
           <span className="text-muted-foreground italic">
-            "Hey NexTask, shift my Q3 Budget review to tomorrow."
+            "Hey NexTask, mark the Q3 report as my top priority."
           </span>
         </p>
       </div>

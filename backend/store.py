@@ -118,6 +118,14 @@ _chat_history: List[Dict] = []
 _last_morning_brief: Dict | None = None
 _last_triage_result: Dict | None = None
 
+# Agent Status Tracker
+_agent_status: Dict[str, Dict] = {
+    "sentinel": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
+    "triage": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
+    "brief": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
+    "voice": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
+}
+
 
 # --------------------------------------------------------------------------- #
 # Public API
@@ -248,3 +256,36 @@ def get_triage_result() -> Dict | None:
 def set_triage_result(result: Dict):
     global _last_triage_result
     _last_triage_result = result
+
+
+def update_agent_status(agent: str, last_result: str = "", status: str = "active"):
+    """Update the running status of a named background agent."""
+    if agent in _agent_status:
+        _agent_status[agent]["status"] = status
+        _agent_status[agent]["last_run"] = datetime.now().isoformat()
+        if last_result:
+            _agent_status[agent]["last_result"] = last_result
+
+
+def get_agent_status() -> Dict:
+    """Return a snapshot of all agent statuses."""
+    return {
+        k: {**v, "last_run_display": _format_ago(v["last_run"])}
+        for k, v in _agent_status.items()
+    }
+
+
+def _format_ago(iso: str | None) -> str:
+    """Convert an ISO timestamp to a human-readable 'X ago' string."""
+    if not iso:
+        return "never"
+    try:
+        delta = datetime.now() - datetime.fromisoformat(iso)
+        secs = int(delta.total_seconds())
+        if secs < 60:
+            return f"{secs}s ago"
+        if secs < 3600:
+            return f"{secs // 60}m ago"
+        return f"{secs // 3600}h ago"
+    except Exception:
+        return "unknown"

@@ -45,17 +45,13 @@ export default function App() {
   const [lastSyncSeconds, setLastSyncSeconds] = useState<number>(0);
   const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
 
-  // Upgraded Overlay States
+  // Overlay States
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
-  
-  // Configuration Settings Modal States
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [apiKey, setApiKey] = useState<string>("");
-  const [isSavingKey, setIsSavingKey] = useState<boolean>(false);
+
 
   // Mount the reactive accessibility preference hook
   useA11yPrefs();
@@ -339,28 +335,21 @@ export default function App() {
     }
   };
 
+  // Handle voice response — log the conversation to chat history and refresh state
+  const handleVoiceResponse = async (heard: string, aiResponse: string) => {
+    // Voice conversations are already logged server-side by the voice handler.
+    // We just need to refresh local state to show the new chat messages.
+    await refreshAll();
+    // If the user asked something task-related, open copilot to show the exchange
+    if (heard) {
+      setCopilotOpen(true);
+    }
+  };
+
   const handleSaveApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!apiKey.trim()) return;
-
-    setIsSavingKey(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/config/key`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: apiKey }),
-      });
-      if (res.ok) {
-        setIsDemoMode(false);
-        setApiKey("");
-        setIsSettingsOpen(false);
-        await refreshAll();
-      }
-    } catch (err) {
-      console.error("Failed to save API key to backend:", err);
-    } finally {
-      setIsSavingKey(false);
-    }
+    // API key is configured via backend .env — no UI action needed.
+    console.log("API key is managed via backend .env file.");
   };
 
   // Handle Command Palette actions
@@ -408,58 +397,7 @@ export default function App() {
         Skip to dashboard content
       </a>
 
-      {/* Settings Credentials Modal Overlay */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-surface p-6 rounded-2xl ring-1 ring-white/10 max-w-md w-full space-y-4 shadow-[0_0_50px_rgba(0,0,0,0.8)] anim-slide-in-up">
-            <div className="flex justify-between items-center border-b border-white/5 pb-2">
-              <h3 className="text-base font-medium text-white">Gemini API Credentials</h3>
-              <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="text-dim hover:text-white text-xs font-mono cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Unlock real-time proactive scheduling, live email triage, and active voice reasoning by configuring your personal Gemini API key.
-            </p>
-            <form onSubmit={handleSaveApiKey} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase tracking-wider text-dim">
-                  Gemini API Key
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="AIzaSy..."
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  className="w-full bg-background border border-white/5 rounded-lg px-3 py-2 text-xs text-foreground placeholder-dim focus:outline-none focus:border-accent/40"
-                />
-              </div>
-              <div className="flex justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSettingsOpen(false)}
-                  className="bg-surface-2 text-muted-foreground hover:text-foreground text-[11px] font-semibold px-4 py-2 rounded-lg ring-1 ring-white/5 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingKey || !apiKey.trim()}
-                  className="bg-accent hover:bg-accent/90 text-foreground text-[11px] font-semibold px-4 py-2 rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                >
-                  {isSavingKey ? "Configuring..." : "Save Configuration"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Upgraded Top Nav */}
+      {/* Top Nav */}
       <header role="banner">
         <TopNav
           isDemoMode={isDemoMode}
@@ -468,9 +406,9 @@ export default function App() {
           onOpenFocus={() => setFocusOpen(true)}
           onOpenCopilot={() => setCopilotOpen(true)}
           onOpenA11y={() => setA11yOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
         />
       </header>
+
 
       {/* Main Upgraded 3-Column Command Dashboard */}
       <div className="flex-1 flex overflow-hidden">
@@ -480,7 +418,7 @@ export default function App() {
             alerts={alerts}
             onAlertApprove={handleAlertApprove}
             onAlertDismiss={handleAlertDismiss}
-            onVoiceResponse={refreshAll}
+            onVoiceResponse={handleVoiceResponse}
             tasksCount={tasks.length}
             lastSyncSeconds={lastSyncSeconds}
           />

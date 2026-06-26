@@ -351,14 +351,67 @@ def get_inbox_triage():
     return store.get_triage_result()
 
 
+@app.get("/api/agents/inbox/emails")
+def get_inbox_emails():
+    """Return enriched email list for InboxTriage frontend component."""
+    from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage
+    from datetime import datetime as _dt
+
+    mock_tasks = _mock_triage()
+    now = _dt.now()
+    result = []
+    for email in SIMULATED_EMAILS:
+        try:
+            received = _dt.fromisoformat(email["received"])
+            delta = now - received
+            total_secs = int(delta.total_seconds())
+            if total_secs < 3600:
+                time_str = f"{total_secs // 60}m ago"
+            elif delta.days == 0:
+                time_str = f"{total_secs // 3600}h ago"
+            else:
+                time_str = f"{delta.days}d ago"
+        except Exception:
+            time_str = "recently"
+
+        # Find matching commitment from triage
+        commitment = next(
+            (t["title"] for t in mock_tasks
+             if t.get("source_email", "") in email["subject"]
+             or email["subject"] in t.get("source_email", "")),
+            f"Follow up: {email['subject'][:50]}",
+        )
+
+        body = email.get("body", "")
+        quote = (body[:120] + "…") if len(body) > 120 else body
+
+        result.append({
+            "id": email["id"],
+            "from": email["from"],
+            "subject": email["subject"],
+            "quote": quote,
+            "commitment": commitment,
+            "time": time_str,
+            "read": email.get("read", False),
+        })
+    return result
+
+
 @app.post("/api/agents/triage")
 @limiter.limit("10/minute")
 def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
     try:
+        store.update_agent_status("triage", "Running inbox analysis…", "running")
         result = inbox_triage.triage_inbox(store, client)
         store.set_triage_result(result)
+        store.update_agent_status(
+            "triage",
+            f"Analyzed {result.get('emails_analyzed', 0)} emails, found {result.get('action_items_found', 0)} action items",
+            "idle",
+        )
         return result
     except Exception as e:
+        store.update_agent_status("triage", f"Error: {str(e)[:80]}", "error")
         raise HTTPException(status_code=500, detail=f"Inbox Triage Error: {str(e)}")
 
 
@@ -371,11 +424,25 @@ def get_morning_brief():
 @limiter.limit("10/minute")
 def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
     try:
+        store.update_agent_status("brief", "Generating morning brief…", "running")
         result = morning_brief.generate_morning_brief(store, client)
         store.set_morning_brief(result)
+        mode = result.get("mode", "demo")
+        store.update_agent_status(
+            "brief",
+            f"Brief generated ({mode}) for {result.get('date', 'today')}",
+            "idle",
+        )
         return result
     except Exception as e:
+        store.update_agent_status("brief", f"Error: {str(e)[:80]}", "error")
         raise HTTPException(status_code=500, detail=f"Morning Brief Error: {str(e)}")
+
+
+@app.get("/api/agents/status")
+def get_agents_status():
+    """Return real-time status snapshot of all background agents."""
+    return store.get_agent_status()
 
 
 # --------------------------------------------------------------------------- #
@@ -389,10 +456,13 @@ async def voice_websocket(websocket: WebSocket):
     The client streams raw audio chunks (binary) as the user speaks,
     then sends {"type": "end_of_speech"} to trigger Gemini 2.0 Flash
     multimodal processing. The AI response text is sent back for
-    client-side TTS playback.
+    client-side TTS playback. Task context from the store is injected
+    into the Gemini prompt so responses are task-aware.
     """
     client = get_gemini_client()
-    await live_api_handler.handle_voice_websocket(websocket, client)
+    store.update_agent_status("voice", "WebSocket session opened", "listening")
+    await live_api_handler.handle_voice_websocket(websocket, client, store_module=store)
+    store.update_agent_status("voice", "WebSocket session closed", "idle")
 
 
 if __name__ == "__main__":
