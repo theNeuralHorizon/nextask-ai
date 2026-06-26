@@ -26,7 +26,15 @@ jobs:
         run: python -m ruff check backend/
 
       - name: Normalize line endings to LF in CI
-        run: python -c "import glob; [open(f, 'wb').write(open(f, 'rb').read().replace(b'\r\n', b'\n')) for f in glob.glob('backend/**/*.py', recursive=True)]"
+        run: |
+          python -c "
+          import glob
+          for f in glob.glob('backend/**/*.py', recursive=True):
+              with open(f, 'rb') as fh:
+                  content = fh.read()
+              with open(f, 'wb') as fh:
+                  fh.write(content.replace(b'\r\n', b'\n'))
+          "
 
       - name: Check formatting with ruff
         run: python -m ruff format --check backend/
@@ -34,10 +42,6 @@ jobs:
       - name: Diagnostic Import Check
         working-directory: backend
         run: python -c "import sys; sys.path.insert(0, '.'); import api_tests.test_api"
-
-      - name: Run pytest diagnostic script
-        working-directory: backend
-        run: python debug_pytest.py
 
       - name: Run pytest test suite
         working-directory: backend
