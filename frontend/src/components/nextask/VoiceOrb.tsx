@@ -1,0 +1,399 @@
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { cn } from "@/lib/utils";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+// Convert http(s) → ws(s) for WebSocket connection
+const WS_BASE = API_BASE.replace("https://", "wss://").replace("http://", "ws://");
+
+interface VoiceOrbProps {
+  onResponseReceived: (userMessage: string, aiResponse: string) => void;
+}
+
+type OrbStatus = "idle" | "connecting" | "listening" | "thinking" | "speaking";
+
+const LABEL: Record<OrbStatus, string> = {
+  idle: "Standby",
+  connecting: "Connecting",
+  listening: "Listening",
+  thinking: "Processing",
+  speaking: "Responding",
+};
+
+export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
+  const [status, setStatus] = useState<OrbStatus>("idle");
+  const [transcript, setTranscript] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [isWsConnected, setIsWsConnected] = useState(false);
+
+  // Stable refs — never stale in async callbacks
+  const wsRef = useRef<WebSocket | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const animFrameRef = useRef<number>(0);
+  const statusRef = useRef<OrbStatus>("idle");
+  const onResponseRef = useRef(onResponseReceived);
+  const speakFnRef = useRef<((text: string) => void) | null>(null);
+
+  // Keep refs fresh every render
+  statusRef.current = status;
+  onResponseRef.current = onResponseReceived;
+
+  // ── stopRecording ─────────────────────────────────────────────────────────
+  const stopRecording = useCallback(() => {
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = 0;
+    }
+    if (mediaRecorderRef.current?.state === "recording") {
+      mediaRecorderRef.current.stop();
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (canvasRef.current) {
+      canvasRef.current.getContext("2d")
+        ?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+    }
+    mediaRecorderRef.current = null;
+    analyserRef.current = null;
+  }, []);
+
+  // ── connectWebSocket ──────────────────────────────────────────────────────
+  const connectWebSocket = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+
+    setStatus("connecting");
+    const ws = new WebSocket(`${WS_BASE}/ws/voice`);
+    ws.binaryType = "arraybuffer";
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setIsWsConnected(true);
+      setStatus("idle");
+      setError(null);
+    };
+
+    ws.onmessage = (event: MessageEvent) => {
+      try {
+        const msg = JSON.parse(event.data as string) as {
+          type: string;
+          text?: string;
+          demo?: boolean;
+        };
+
+        switch (msg.type) {
+          case "thinking":
+            setStatus("thinking");
+            setTranscript("NexTask is processing...");
+            break;
+
+          case "response":
+            setTranscript("");
+            if (msg.text) {
+              speakFnRef.current?.(msg.text);
+              onResponseRef.current("", msg.text);
+            }
+            break;
+
+          case "cancelled":
+            setStatus("idle");
+            setTranscript("");
+            break;
+
+          case "error":
+            setError(msg.text ?? "Unknown error");
+            setStatus("idle");
+            break;
+
+          case "status":
+            if (msg.text) setTranscript(msg.text);
+            break;
+
+          default:
+            break;
+        }
+      } catch {
+        // Ignore non-JSON frames
+      }
+    };
+
+    ws.onclose = () => {
+      setIsWsConnected(false);
+      if (statusRef.current !== "listening") setStatus("idle");
+    };
+
+    ws.onerror = () => {
+      setIsWsConnected(false);
+      setError("Voice engine unavailable. Tap to retry.");
+      setStatus("idle");
+    };
+  }, []);
+
+  // ── Mount: connect WS + cleanup on unmount ────────────────────────────────
+  useEffect(() => {
+    connectWebSocket();
+    return () => {
+      wsRef.current?.close();
+      stopRecording();
+      window.speechSynthesis.cancel();
+    };
+  }, [connectWebSocket, stopRecording]);
+
+  // ── Waveform visualizer ───────────────────────────────────────────────────
+  const drawWaveform = useCallback(() => {
+    if (!canvasRef.current || !analyserRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const analyser = analyserRef.current;
+    const bufLen = analyser.frequencyBinCount;
+    const dataArr = new Uint8Array(bufLen);
+
+    const frame = () => {
+      if (statusRef.current !== "listening") return;
+      animFrameRef.current = requestAnimationFrame(frame);
+      analyser.getByteFrequencyData(dataArr);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const barW = (canvas.width / bufLen) * 2;
+      let x = 0;
+
+      for (let i = 0; i < bufLen; i++) {
+        const barH = (dataArr[i] / 255) * canvas.height * 0.85;
+        // Electric blue/cyan gradient per bar matching our theme
+        const hue = 200 + (i / bufLen) * 40;
+        ctx.fillStyle = `hsla(${hue}, 90%, 65%, 0.85)`;
+        ctx.beginPath();
+        ctx.roundRect(x, canvas.height - barH, Math.max(barW - 1, 1), barH, 2);
+        ctx.fill();
+        x += barW;
+      }
+    };
+    frame();
+  }, []);
+
+  // ── speakResponse ─────────────────────────────────────────────────────────
+  const speakResponse = useCallback((text: string) => {
+    window.speechSynthesis.cancel();
+    setStatus("speaking");
+    const preview = text.length > 80 ? `${text.substring(0, 80)}…` : text;
+    setTranscript(preview);
+
+    const clean = text.replace(/[*#_`~]/g, "");
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = "en-US";
+    utterance.rate = 1.05;
+    utterance.pitch = 1.0;
+
+    const voices = window.speechSynthesis.getVoices();
+    const best = voices.find((v) =>
+      v.name.includes("Google US English") ||
+      v.name.includes("Microsoft Aria") ||
+      v.name.includes("Natural") ||
+      v.name.includes("Samantha")
+    );
+    if (best) utterance.voice = best;
+
+    utterance.onend = () => {
+      setStatus("idle");
+      setTranscript("");
+    };
+    utterance.onerror = () => {
+      setStatus("idle");
+      setTranscript("");
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }, []);
+
+  speakFnRef.current = speakResponse;
+
+  // ── startRecording ────────────────────────────────────────────────────────
+  const startRecording = useCallback(async () => {
+    setError(null);
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("Microphone API not supported.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          sampleRate: 16000,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      streamRef.current = stream;
+
+      const audioCtx = new AudioContext();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      analyserRef.current = analyser;
+
+      const mimeType =
+        MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" :
+        MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" :
+        "";
+
+      const recOptions: MediaRecorderOptions = mimeType ? { mimeType } : {};
+      const recorder = new MediaRecorder(stream, recOptions);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e: BlobEvent) => {
+        if (e.data.size > 0 && wsRef.current?.readyState === WebSocket.OPEN) {
+          e.data.arrayBuffer().then((buf) => {
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(buf);
+            }
+          });
+        }
+      };
+
+      recorder.start(150);
+      setStatus("listening");
+      setTranscript("Listening…");
+      drawWaveform();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Microphone access denied.";
+      setError(msg);
+      setStatus("idle");
+    }
+  }, [drawWaveform]);
+
+  // ── toggleListening ───────────────────────────────────────────────────────
+  const handleOrbClick = async () => {
+    if (status === "speaking") {
+      window.speechSynthesis.cancel();
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "cancel" }));
+      }
+      await startRecording();
+      return;
+    }
+
+    if (status === "listening") {
+      stopRecording();
+      setStatus("thinking");
+      setTranscript("Processing audio…");
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "end_of_speech" }));
+      } else {
+        setError("Connection lost. Reconnecting...");
+        connectWebSocket();
+        setStatus("idle");
+      }
+      return;
+    }
+
+    if (status === "idle") {
+      if (!isWsConnected) {
+        connectWebSocket();
+        setTimeout(() => {
+          startRecording();
+        }, 700);
+      } else {
+        await startRecording();
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-center p-6 bg-surface/40 rounded-2xl ring-1 ring-white/5 w-full hover:ring-white/10 transition-shadow">
+      {/* Waveform Visualizer & Orb Button */}
+      <button
+        onClick={handleOrbClick}
+        className="relative size-28 flex items-center justify-center focus:outline-none group"
+      >
+        <div className={cn(
+          "absolute inset-0 rounded-full bg-accent/10 transition-all duration-300",
+          status !== "idle" && "orb-pulse",
+          status === "listening" && "bg-cyan-500/10",
+          status === "thinking" && "bg-purple-500/10",
+          status === "speaking" && "bg-emerald-500/10",
+        )} />
+        <div className={cn(
+          "absolute inset-3 rounded-full border transition-all duration-300",
+          status === "listening" ? "border-cyan-500/20" :
+          status === "thinking" ? "border-purple-500/20" :
+          status === "speaking" ? "border-emerald-500/20" : "border-accent/20"
+        )} />
+        <div className={cn(
+          "absolute inset-6 rounded-full border transition-all duration-300",
+          status === "listening" ? "border-cyan-500/10" :
+          status === "thinking" ? "border-purple-500/10" :
+          status === "speaking" ? "border-emerald-500/10" : "border-accent/10"
+        )} />
+        
+        {/* Core Pulsing Orb */}
+        <div
+          className={cn(
+            "size-9 rounded-full transition-all duration-500",
+            status === "idle" && "bg-primary shadow-[0_0_24px_rgba(59,130,246,0.55)]",
+            status === "connecting" && "bg-amber-500 shadow-[0_0_24px_rgba(245,158,11,0.55)] animate-pulse",
+            status === "listening" && "bg-cyan-500 shadow-[0_0_24px_rgba(6,182,212,0.65)] orb-listen",
+            status === "thinking" && "bg-purple-500 shadow-[0_0_24px_rgba(168,85,247,0.65)] animate-pulse",
+            status === "speaking" && "bg-emerald-500 shadow-[0_0_24px_rgba(16,185,129,0.65)]",
+          )}
+        />
+      </button>
+
+      {/* Label and Status */}
+      <div className="mt-4 text-center space-y-1.5 w-full">
+        <p className="text-sm font-medium">Orbital Agent</p>
+        <div className="flex items-center justify-center gap-1.5">
+          <span className={cn(
+            "size-1.5 rounded-full transition-all duration-300",
+            isWsConnected ? "bg-success shadow-[0_0_8px_#10b981]" : "bg-dim"
+          )} />
+          <p className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">
+            State: <span className={cn(
+              status === "listening" ? "text-cyan-400" :
+              status === "thinking" ? "text-purple-400" :
+              status === "speaking" ? "text-emerald-400" :
+              status === "connecting" ? "text-amber-400" : "text-accent"
+            )}>{LABEL[status]}</span>
+          </p>
+        </div>
+
+        {/* Live Audio Waveform Visualizer */}
+        <div className={cn(
+          "w-full overflow-hidden transition-all duration-350 bg-black/25 rounded-lg",
+          status === "listening" ? "h-10 mt-2 p-1" : "h-0 mt-0"
+        )}>
+          <canvas
+            ref={canvasRef}
+            width={240}
+            height={40}
+            className="w-full h-full"
+          />
+        </div>
+
+        {/* Transcript or Instructions */}
+        {transcript ? (
+          <p className="text-[11px] text-muted-foreground italic bg-white/[0.02] border border-white/5 py-1.5 px-3 rounded-lg max-h-12 overflow-y-auto mt-2 leading-snug">
+            "{transcript}"
+          </p>
+        ) : (
+          <p className="text-[10px] text-dim font-mono uppercase tracking-wider mt-1">
+            {isWsConnected ? "Tap to converse" : "Connecting voice..."}
+          </p>
+        )}
+
+        {error && (
+          <p className="text-[11px] text-critical mt-2 font-medium">
+            ⚠️ {error}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};

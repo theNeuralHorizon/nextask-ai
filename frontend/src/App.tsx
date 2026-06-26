@@ -1,125 +1,147 @@
-import React, { useState, useEffect } from 'react';
-import { VoiceOrb } from './components/VoiceOrb';
-import { ProactiveAlert } from './components/ProactiveAlert';
-import type { AlertItem } from './components/ProactiveAlert';
+import { useState, useEffect } from "react";
+import { TopNav } from "@/components/nextask/TopNav";
+import { AgentRail, type AlertItem } from "@/components/nextask/AgentRail";
+import { ExecutiveBrief } from "@/components/nextask/ExecutiveBrief";
+import { GoalCard, type Goal } from "@/components/nextask/GoalCard";
+import { TaskList, type Task, type Priority } from "@/components/nextask/TaskList";
+import { InboxTriage } from "@/components/nextask/InboxTriage";
 
-// Use Vite env var in production (Cloud Run URL), fall back to local dev server
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+// Upgraded advanced components
+import { CommandPalette } from "@/components/nextask/CommandPalette";
+import { FocusMode } from "@/components/nextask/FocusMode";
+import { DayTimeline } from "@/components/nextask/DayTimeline";
+import { FlowMeter } from "@/components/nextask/FlowMeter";
+import { QuickCapture } from "@/components/nextask/QuickCapture";
+import { ShortcutsHint, useGlobalShortcuts } from "@/components/nextask/ShortcutsHint";
+import { NextBestAction } from "@/components/nextask/NextBestAction";
+import { MeetingPrep } from "@/components/nextask/MeetingPrep";
+import { AICopilot } from "@/components/nextask/AICopilot";
+import { AccessibilitySettings } from "@/components/nextask/AccessibilitySettings";
 
-interface Task {
-  id: string;
-  title: string;
-  description: string;
-  deadline: string;
-  estimatedHours: number;
-  priority: 'critical' | 'high' | 'medium' | 'low';
-  completed: boolean;
-}
+// Upgraded accessibility hooks
+import { useA11yPrefs } from "@/hooks/use-a11y-prefs";
 
-interface Goal {
-  id: string;
-  title: string;
-  progress: number; // percentage
-  targetDate: string;
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'goals' | 'settings'>('dashboard');
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(true);
-  const [_backendConfigured, setBackendConfigured] = useState<boolean>(false);
-  const [apiKey, setApiKey] = useState<string>('');
-  
-  // App States (Mock & Dynamic)
+  // App Core States
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
-  const [chatLog, setChatLog] = useState<{ role: 'user' | 'assistant', content: string }[]>([]);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [morningBriefText, setMorningBriefText] = useState<string>("");
+  const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
+  
+  // Connection and Loading States
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(true);
+  const [isThinking, setIsThinking] = useState<boolean>(false);
+  const [isTriaging, setIsTriaging] = useState<boolean>(false);
+  const [isGeneratingBrief, setIsGeneratingBrief] = useState<boolean>(false);
+  const [lastSyncSeconds, setLastSyncSeconds] = useState<number>(0);
+  const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
 
-  // AI Agent States
-  const [morningBrief, setMorningBrief] = useState<any>(null);
-  const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
-  const [isTriagingInbox, setIsTriagingInbox] = useState(false);
-  const [triageResult, setTriageResult] = useState<any>(null);
+  // Upgraded Overlay States
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [a11yOpen, setA11yOpen] = useState(false);
+  
+  // Configuration Settings Modal States
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [apiKey, setApiKey] = useState<string>("");
+  const [isSavingKey, setIsSavingKey] = useState<boolean>(false);
 
-  const [newtaskTitle, setNewTaskTitle] = useState('');
-  const [newtaskDesc, setNewTaskDesc] = useState('');
-  const [newtaskHours, setNewTaskHours] = useState(2);
-  const [newtaskPriority, setNewTaskPriority] = useState<'high' | 'medium' | 'low'>('medium');
+  // Mount the reactive accessibility preference hook
+  useA11yPrefs();
 
-  // Mappers to align backend models with frontend interfaces safely
+  // Mount the global keyboard shortcuts hook
+  useGlobalShortcuts({
+    onPalette: () => setPaletteOpen(true),
+    onFocus: () => setFocusOpen(true),
+    onShortcuts: () => setShortcutsOpen(true),
+    onCopilot: () => setCopilotOpen(true),
+  });
+
+  // Mappers to safely align backend models with frontend interfaces
   const mapBackendTask = (t: any): Task => ({
     id: t.id,
     title: t.title,
-    description: t.description || '',
-    deadline: t.deadline_label || 'Tomorrow',
+    description: t.description || "",
+    deadline: t.deadline || t.created_at || new Date().toISOString(),
     estimatedHours: t.estimated_hours || 2,
-    priority: t.priority || 'medium',
-    completed: t.completed || false
+    priority: t.priority || "medium",
   });
 
   const mapBackendGoal = (g: any): Goal => ({
     id: g.id,
     title: g.title,
     progress: g.progress || 0,
-    targetDate: g.target_date || 'Continuous'
+    targetDate: g.target_date || "Continuous",
   });
 
   const mapBackendAlert = (a: any): AlertItem => ({
     id: a.id,
     title: a.title,
-    description: a.description || '',
-    type: a.type || 'info',
+    description: a.description || "",
+    category: a.category || "task",
     actionLabel: a.actionLabel,
-    category: a.category || 'task'
   });
 
-  const mapBackendChat = (c: any) => ({
-    role: c.role === 'user' ? 'user' as const : 'assistant' as const,
-    content: c.content || ''
+  const mapBackendChat = (c: any): ChatMessage => ({
+    role: c.role === "user" ? "user" : "assistant",
+    content: c.content || "",
   });
 
   // Refresh all state from the backend API
   const refreshAll = async () => {
+    setIsThinking(true);
     try {
-      const tasksRes = await fetch(`${API_BASE}/api/tasks`);
+      const [tasksRes, goalsRes, alertsRes, briefRes, chatRes] = await Promise.all([
+        fetch(`${API_BASE}/api/tasks`),
+        fetch(`${API_BASE}/api/goals`),
+        fetch(`${API_BASE}/api/alerts`),
+        fetch(`${API_BASE}/api/agents/morning-brief`),
+        fetch(`${API_BASE}/api/chat/history`),
+      ]);
+
       if (tasksRes.ok) {
         const tasksData = await tasksRes.json();
         setTasks(tasksData.map(mapBackendTask));
       }
 
-      const goalsRes = await fetch(`${API_BASE}/api/goals`);
       if (goalsRes.ok) {
         const goalsData = await goalsRes.json();
         setGoals(goalsData.map(mapBackendGoal));
       }
 
-      const alertsRes = await fetch(`${API_BASE}/api/alerts`);
       if (alertsRes.ok) {
         const alertsData = await alertsRes.json();
         setAlerts(alertsData.map(mapBackendAlert));
       }
 
-      const chatRes = await fetch(`${API_BASE}/api/chat/history`);
+      if (briefRes.ok) {
+        const briefData = await briefRes.json();
+        if (briefData && briefData.narrative) {
+          setMorningBriefText(briefData.narrative);
+        }
+      }
+
       if (chatRes.ok) {
         const chatData = await chatRes.json();
         setChatLog(chatData.map(mapBackendChat));
       }
 
-      // Fetch cached morning brief
-      const briefRes = await fetch(`${API_BASE}/api/agents/morning-brief`);
-      if (briefRes.ok) {
-        const briefData = await briefRes.json();
-        setMorningBrief(briefData);
-      }
-
-      // Fetch cached triage result
-      const triageRes = await fetch(`${API_BASE}/api/agents/triage`);
-      if (triageRes.ok) {
-        const triageData = await triageRes.json();
-        setTriageResult(triageData);
-      }
+      setLastSyncTime(Date.now());
+      setLastSyncSeconds(0);
     } catch (e) {
-      console.error('Error refreshing state from backend:', e);
+      console.error("Error refreshing state from backend:", e);
+    } finally {
+      setIsThinking(false);
     }
   };
 
@@ -130,15 +152,13 @@ export default function App() {
         const res = await fetch(`${API_BASE}/health`);
         if (res.ok) {
           const data = await res.json();
-          if (data.status === 'healthy') {
-            setBackendConfigured(true);
-            setIsDemoMode(data.mode === 'demo');
+          if (data.status === "healthy") {
+            setIsDemoMode(data.mode === "demo");
             await refreshAll();
           }
         }
       } catch {
-        console.log('Backend not running yet or unreachable. Defaulting to mock mode.');
-        setBackendConfigured(false);
+        console.log("Backend not running yet or unreachable. Defaulting to mock mode.");
         setIsDemoMode(true);
       }
     };
@@ -153,708 +173,409 @@ export default function App() {
     return () => clearInterval(interval);
   }, []);
 
-  const generateBrief = async () => {
-    setIsGeneratingBrief(true);
+  // Track seconds since last successful sync
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setLastSyncSeconds(Math.floor((Date.now() - lastSyncTime) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lastSyncTime]);
+
+  // Event Handlers
+  const handleAddTask = async (title: string, description: string, hours: number, priority: Priority) => {
+    setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/agents/morning-brief`, {
-        method: 'POST'
+      const res = await fetch(`${API_BASE}/api/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description,
+          deadline_label: "Tomorrow, 5:00 PM",
+          estimated_hours: hours,
+          priority,
+        }),
       });
+
       if (res.ok) {
-        const data = await res.json();
-        setMorningBrief(data);
         await refreshAll();
       }
     } catch (e) {
-      console.error('Error generating morning brief:', e);
+      console.error("Failed to add task:", e);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleCompleteTask = async (id: string) => {
+    setIsThinking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/tasks/${id}/complete`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Failed to complete task:", e);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleLogGoalProgress = async (goalId: string) => {
+    setIsThinking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/goals/${goalId}/progress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta: 5 }),
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Failed to log goal progress:", e);
+      // Optimistic local state update in case of network issues
+      setGoals((prev) =>
+        prev.map((g) => (g.id === goalId ? { ...g, progress: Math.min(100, g.progress + 5) } : g))
+      );
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleAlertApprove = async (id: string) => {
+    setIsThinking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/alerts/${id}/approve`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Failed to approve alert:", e);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleAlertDismiss = async (id: string) => {
+    setIsThinking(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/alerts/${id}/dismiss`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Failed to dismiss alert:", e);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleRunTriageAgent = async () => {
+    setIsTriaging(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/agents/triage`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Error running inbox triage:", e);
+    } finally {
+      setIsTriaging(false);
+    }
+  };
+
+  const handleRegenerateBrief = async () => {
+    setIsGeneratingBrief(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/agents/morning-brief`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await refreshAll();
+      }
+    } catch (e) {
+      console.error("Error generating morning brief:", e);
     } finally {
       setIsGeneratingBrief(false);
     }
   };
 
-  const runInboxTriage = async () => {
-    setIsTriagingInbox(true);
+  // Live Copilot chat message sending
+  const handleSendMessage = async (message: string) => {
+    // Append message to chatLog locally first
+    setChatLog((prev) => [...prev, { role: "user", content: message }]);
+    setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/agents/triage`, {
-        method: 'POST'
+      const res = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          history: [], // backend gathers full history
+        }),
       });
+
       if (res.ok) {
         const data = await res.json();
-        setTriageResult(data);
+        if (data.response) {
+          setChatLog((prev) => [...prev, { role: "assistant", content: data.response }]);
+        }
         await refreshAll();
       }
-    } catch (e) {
-      console.error('Error running inbox triage:', e);
+    } catch (err) {
+      console.error("Failed to send copilot message:", err);
     } finally {
-      setIsTriagingInbox(false);
-    }
-  };
-
-  // Handle Proactive Alert Approvals
-  const handleAlertApprove = async (id: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/alerts/${id}/approve`, {
-        method: 'POST'
-      });
-      if (res.ok) {
-        await refreshAll();
-      }
-    } catch (e) {
-      console.error('Failed to approve alert:', e);
-    }
-  };
-
-  const handleAlertDismiss = async (id: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/alerts/${id}/dismiss`, {
-        method: 'POST'
-      });
-      if (res.ok) {
-        await refreshAll();
-      }
-    } catch (e) {
-      console.error('Failed to dismiss alert:', e);
-    }
-  };
-
-  const handleVoiceResponse = (_userMessage: string, _aiResponse: string) => {
-    // Refresh state as the voice conversation may have added tasks/alerts
-    refreshAll();
-  };
-
-  const handleAddTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newtaskTitle.trim()) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/tasks`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: newtaskTitle,
-          description: newtaskDesc,
-          deadline_label: 'Tomorrow, 2:00 PM',
-          estimated_hours: Number(newtaskHours),
-          priority: newtaskPriority
-        })
-      });
-
-      if (res.ok) {
-        setNewTaskTitle('');
-        setNewTaskDesc('');
-        setNewTaskHours(2);
-        await refreshAll();
-      }
-    } catch (e) {
-      console.error('Failed to add task:', e);
-    }
-  };
-
-  const toggleTaskComplete = async (id: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/tasks/${id}/complete`, {
-        method: 'POST'
-      });
-      if (res.ok) {
-        await refreshAll();
-      }
-    } catch (e) {
-      console.error('Failed to toggle task complete:', e);
-    }
-  };
-
-  const handleLogGoalProgress = async (goalId: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/goals/${goalId}/progress`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delta: 5 })
-      });
-      if (res.ok) {
-        await refreshAll();
-      }
-    } catch (e) {
-      console.error('Failed to log goal progress:', e);
-      setGoals(prev => prev.map(g => g.id === goalId ? { ...g, progress: Math.min(100, g.progress + 5) } : g));
+      setIsThinking(false);
     }
   };
 
   const handleSaveApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiKey.trim()) return;
-    
+
+    setIsSavingKey(true);
     try {
       const res = await fetch(`${API_BASE}/api/config/key`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey })
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: apiKey }),
       });
       if (res.ok) {
         setIsDemoMode(false);
+        setApiKey("");
+        setIsSettingsOpen(false);
         await refreshAll();
-        setActiveTab('dashboard');
       }
     } catch (err) {
-      console.error('Failed to save API key to backend:', err);
-      setIsDemoMode(false);
-      setActiveTab('dashboard');
+      console.error("Failed to save API key to backend:", err);
+    } finally {
+      setIsSavingKey(false);
+    }
+  };
+
+  // Handle Command Palette actions
+  const handleCommandAction = async (id: string) => {
+    if (id === "c1") {
+      // Summarize day in 30 seconds
+      await handleRegenerateBrief();
+    } else if (id === "c2") {
+      // Propose rescheduling: trigger first alert approval
+      if (alerts.length > 0) {
+        await handleAlertApprove(alerts[0].id);
+      }
+    } else if (id === "c3") {
+      // Draft reply: open Copilot and pre-populate message
+      setCopilotOpen(true);
+      await handleSendMessage("Draft a reply to Sarah Kim regarding the auth latency regression.");
+    } else if (id === "c4") {
+      // Predict velocity: ask copilot
+      setCopilotOpen(true);
+      await handleSendMessage("What is your velocity prediction for our shipping timeline by Friday?");
+    } else if (id === "c5" || id === "c6") {
+      // Focus mode
+      setFocusOpen(true);
+    } else if (id === "c7") {
+      // Open Inbox Triage
+      // Highlight / scroll to right rail
+      const inboxEl = document.querySelector('[aria-label="Inbox triage"]');
+      inboxEl?.scrollIntoView({ behavior: "smooth" });
+    } else if (id === "c8") {
+      // Open Risk Alerts
+      const alertsEl = document.querySelector('[aria-label="Agent telemetry and risk alerts"]');
+      alertsEl?.scrollIntoView({ behavior: "smooth" });
+    } else if (id === "c9") {
+      // Create task from clipboard
+      await handleAddTask("New Task from Clipboard", "Extracted via Quick Action Command Palette", 1.5, "medium");
+    } else if (id === "c10") {
+      // Archive all read
+      await handleRunTriageAgent();
     }
   };
 
   return (
-    <div className="app-container">
-      {/* Sidebar Navigation */}
-      <aside className="sidebar">
-        <div className="logo-container">
-          <div className="logo-icon">🚀</div>
-          <span className="logo-text">NexTask AI</span>
-        </div>
+    <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-accent/30 font-sans">
+      <a href="#main-content" className="skip-link">
+        Skip to dashboard content
+      </a>
 
-        <nav className="nav-menu">
-          <div 
-            className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('dashboard')}
-          >
-            <span className="nav-icon">📊</span> Dashboard
-          </div>
-          <div 
-            className={`nav-item ${activeTab === 'tasks' ? 'active' : ''}`}
-            onClick={() => setActiveTab('tasks')}
-          >
-            <span className="nav-icon">📋</span> Smart Tasks
-          </div>
-          <div 
-            className={`nav-item ${activeTab === 'goals' ? 'active' : ''}`}
-            onClick={() => setActiveTab('goals')}
-          >
-            <span className="nav-icon">🎯</span> Goals & Habits
-          </div>
-          <div 
-            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setActiveTab('settings')}
-          >
-            <span className="nav-icon">🔑</span> API Credentials
-          </div>
-        </nav>
-
-        <div className="user-profile">
-          <div className="avatar">KS</div>
-          <div className="user-info">
-            <span className="user-name">Kshitij S.</span>
-            <span className="user-role">Hackathon Mode</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Container */}
-      <main className="main-content">
-        {/* Top Header */}
-        <header className="top-nav">
-          <h1 className="page-title">
-            {activeTab === 'dashboard' && 'Executive Command Center'}
-            {activeTab === 'tasks' && 'AI Task Prioritizer'}
-            {activeTab === 'goals' && 'Cognitive Habit Architect'}
-            {activeTab === 'settings' && 'System Configuration'}
-          </h1>
-
-          <div className="status-panel">
-            {isDemoMode ? (
-              <div className="mode-badge demo" onClick={() => setActiveTab('settings')}>
-                <span className="pulse-dot"></span>
-                Demo Mode (Active Mock)
-              </div>
-            ) : (
-              <div className="mode-badge active">
-                <span className="pulse-dot"></span>
-                Gemini Active Proxy
-              </div>
-            )}
-          </div>
-        </header>
-
-        {/* Dashboard Tab */}
-        {activeTab === 'dashboard' && (
-          <div className="dashboard-grid">
-            {/* Column 1: Voice Companion */}
-            <div className="voice-column">
-              <VoiceOrb onResponseReceived={handleVoiceResponse} isDemoMode={isDemoMode} />
-              
-              {/* Live Assistant Logs */}
-              <div className="glass-card" style={{ flexGrow: 1, maxHeight: '380px', display: 'flex', flexDirection: 'column' }}>
-                <span className="card-title">💬 Assistant Feed</span>
-                <div style={{ 
-                  flexGrow: 1, 
-                  overflowY: 'auto', 
-                  display: 'flex', 
-                  flexDirection: 'column', 
-                  gap: '12px',
-                  paddingRight: '4px',
-                  fontSize: '13px'
-                }}>
-                  {chatLog.map((log, index) => (
-                    <div 
-                      key={index} 
-                      style={{
-                        alignSelf: log.role === 'user' ? 'flex-end' : 'flex-start',
-                        background: log.role === 'user' ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                        border: '1px solid',
-                        borderColor: log.role === 'user' ? 'rgba(6, 182, 212, 0.2)' : 'var(--border-glass)',
-                        borderRadius: '12px',
-                        padding: '10px 14px',
-                        maxWidth: '85%',
-                        lineHeight: '1.4'
-                      }}
-                    >
-                      <strong>{log.role === 'user' ? 'You: ' : 'AI: '}</strong>
-                      {log.content}
-                    </div>
-                  ))}
-                </div>
-              </div>
+      {/* Settings Credentials Modal Overlay */}
+      {isSettingsOpen && (
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-surface p-6 rounded-2xl ring-1 ring-white/10 max-w-md w-full space-y-4 shadow-[0_0_50px_rgba(0,0,0,0.8)] anim-slide-in-up">
+            <div className="flex justify-between items-center border-b border-white/5 pb-2">
+              <h3 className="text-base font-medium text-white">Gemini API Credentials</h3>
+              <button
+                onClick={() => setIsSettingsOpen(false)}
+                className="text-dim hover:text-white text-xs font-mono cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
-
-            {/* Column 2: Proactive Alert Feed & Daily Brief */}
-            <div className="center-column">
-              {/* Daily Brief */}
-              <div className="glass-card" style={{ position: 'relative' }}>
-                {isGeneratingBrief ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 0', gap: '16px' }}>
-                    <div className="pulse-dot" style={{ width: '24px', height: '24px', backgroundColor: 'hsl(var(--accent-purple))' }}></div>
-                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'hsl(var(--accent-purple))' }}>Agent is compiling morning brief...</span>
-                  </div>
-                ) : morningBrief ? (
-                  <>
-                    <div className="card-header-container">
-                      <span className="card-title">🌅 Morning Brief</span>
-                      <span style={{ fontSize: '12px', color: 'hsl(var(--text-muted))' }}>{morningBrief.date} • {morningBrief.time}</span>
-                    </div>
-                    <p className="brief-text" style={{ fontSize: '14px', lineHeight: '1.6' }}>
-                      {morningBrief.narrative}
-                    </p>
-                    
-                    {/* Brief Metrics Grid */}
-                    <div style={{ 
-                      display: 'grid', 
-                      gridTemplateColumns: 'repeat(4, 1fr)', 
-                      gap: '12px', 
-                      marginTop: '12px',
-                      padding: '12px',
-                      background: 'rgba(255, 255, 255, 0.02)',
-                      border: '1px solid var(--border-glass)',
-                      borderRadius: '12px'
-                    }}>
-                      <div style={{ textAlign: 'center' }}>
-                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Pending</span>
-                        <strong style={{ fontSize: '18px', color: '#fff' }}>{morningBrief.metrics.total_tasks}</strong>
-                      </div>
-                      <div style={{ textAlign: 'center' }}>
-                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Critical</span>
-                        <strong style={{ fontSize: '18px', color: '#ef4444' }}>{morningBrief.metrics.critical_tasks}</strong>
-                      </div>
-                      <div style={{ textAlign: 'center' }}>
-                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>Alerts</span>
-                        <strong style={{ fontSize: '18px', color: '#f59e0b' }}>{morningBrief.metrics.active_alerts}</strong>
-                      </div>
-                      <div style={{ textAlign: 'center' }}>
-                        <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', display: 'block', textTransform: 'uppercase' }}>At Risk</span>
-                        <strong style={{ fontSize: '18px', color: '#a855f7' }}>{morningBrief.metrics.goals_at_risk}</strong>
-                      </div>
-                    </div>
-                    
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-                      <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '11px' }} onClick={generateBrief}>
-                        🔄 Regenerate Brief
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="card-header-container">
-                      <span className="card-title">🌅 Daily Briefing Agent</span>
-                    </div>
-                    <p className="brief-text" style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
-                      Let NexTask analyze your agenda, priorities, and habits to build a custom morning briefing with Gemini AI.
-                    </p>
-                    <button className="btn btn-primary" style={{ marginTop: '8px', alignSelf: 'flex-start' }} onClick={generateBrief}>
-                      ☀️ Generate Daily Briefing
-                    </button>
-                  </>
-                )}
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Unlock real-time proactive scheduling, live email triage, and active voice reasoning by configuring your personal Gemini API key.
+            </p>
+            <form onSubmit={handleSaveApiKey} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-[10px] font-mono uppercase tracking-wider text-dim">
+                  Gemini API Key
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="AIzaSy..."
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  className="w-full bg-background border border-white/5 rounded-lg px-3 py-2 text-xs text-foreground placeholder-dim focus:outline-none focus:border-accent/40"
+                />
               </div>
-
-              {/* Inbox Triage Agent */}
-              <div className="glass-card">
-                {isTriagingInbox ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 0', gap: '16px' }}>
-                    <div className="pulse-dot" style={{ width: '24px', height: '24px', backgroundColor: 'hsl(var(--accent-cyan))' }}></div>
-                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'hsl(var(--accent-cyan))' }}>Gemini Agent is triaging Gmail inbox...</span>
-                  </div>
-                ) : triageResult ? (
-                  <>
-                    <div className="card-header-container">
-                      <span className="card-title">📧 Gmail Inbox Triage</span>
-                      <span style={{ fontSize: '11px', background: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4', padding: '4px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                        {triageResult.triage_mode === 'gemini' ? 'Gemini AI Active' : 'Mock Mode'}
-                      </span>
-                    </div>
-                    <p style={{ fontSize: '13px', color: 'hsl(var(--text-primary))', lineHeight: '1.4' }}>
-                      Analyzed <strong>{triageResult.emails_analyzed}</strong> simulated emails. Extracted <strong>{triageResult.action_items_found}</strong> action items and auto-created tasks in your backlog.
-                    </p>
-                    
-                    {/* Triaged Emails List */}
-                    <div style={{ 
-                      display: 'flex', 
-                      flexDirection: 'column', 
-                      gap: '8px', 
-                      maxHeight: '180px', 
-                      overflowY: 'auto',
-                      background: 'rgba(0, 0, 0, 0.15)',
-                      padding: '8px',
-                      borderRadius: '8px'
-                    }}>
-                      {triageResult.summary.map((item: any, idx: number) => (
-                        <div key={idx} style={{ 
-                          display: 'flex', 
-                          justifyContent: 'space-between', 
-                          alignItems: 'center',
-                          padding: '6px 10px',
-                          background: 'rgba(255, 255, 255, 0.02)',
-                          border: '1px solid var(--border-glass)',
-                          borderRadius: '6px',
-                          fontSize: '12px'
-                        }}>
-                          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '75%' }}>
-                            <span style={{ color: 'hsl(var(--text-muted))', marginRight: '6px' }}>[{item.from.split('@')[0]}]</span>
-                            <strong>{item.email}</strong>
-                          </div>
-                          <span style={{ 
-                            fontSize: '10px', 
-                            padding: '2px 6px', 
-                            borderRadius: '8px',
-                            fontWeight: 600,
-                            background: item.requires_action ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                            color: item.requires_action ? '#ef4444' : '#10b981'
-                          }}>
-                            {item.requires_action ? 'Task Created' : 'No Action'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px' }}>
-                      <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))' }}>Auto-scheduling active</span>
-                      <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '11px' }} onClick={runInboxTriage}>
-                        🔄 Re-run Triage
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="card-header-container">
-                      <span className="card-title">📧 Inbox Triage Agent</span>
-                    </div>
-                    <p className="brief-text" style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
-                      Connect and scan your Gmail inbox. The agent extracts commitments using Gemini structured output and auto-creates tasks.
-                    </p>
-                    <button className="btn btn-primary" style={{ marginTop: '8px', alignSelf: 'flex-start', background: 'linear-gradient(135deg, hsl(var(--accent-cyan)), #3b82f6)' }} onClick={runInboxTriage}>
-                      📧 Triage Gmail Inbox
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {/* Proactive Alerts Feed */}
-              <div className="alerts-feed">
-                <h2 style={{ fontSize: '15px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px', color: 'hsl(var(--text-muted))' }}>
-                  Proactive Actions Required ({alerts.length})
-                </h2>
-                {alerts.length === 0 ? (
-                  <div className="glass-card" style={{ padding: '30px', textAlign: 'center', color: 'hsl(var(--text-muted))' }}>
-                    ✨ All systems nominal. Your calendar and tasks are perfectly sync\'d.
-                  </div>
-                ) : (
-                  alerts.map(alert => (
-                    <ProactiveAlert 
-                      key={alert.id} 
-                      alert={alert} 
-                      onApprove={handleAlertApprove} 
-                      onDismiss={handleAlertDismiss} 
-                    />
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Column 3: Task & Goal Snapshots */}
-            <div className="right-column">
-              <div className="glass-card">
-                <div className="card-header-container">
-                  <span className="card-title">📋 Task Priority</span>
-                  <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => setActiveTab('tasks')}>
-                    View All
-                  </button>
-                </div>
-                <div className="task-list">
-                  {tasks.map(task => (
-                    <div key={task.id} className="task-item" style={{ opacity: task.completed ? 0.5 : 1 }}>
-                      <div className="task-header">
-                        <span className="task-title" style={{ textDecoration: task.completed ? 'line-through' : 'none' }}>
-                          {task.title}
-                        </span>
-                        <span className={`task-priority-dot ${task.priority}`}></span>
-                      </div>
-                      <div className="task-meta">
-                        <span>⏳ {task.estimatedHours}h effort</span>
-                        <span>📅 {task.deadline}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="glass-card">
-                <div className="card-header-container">
-                  <span className="card-title">🎯 Goal Architect</span>
-                  <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => setActiveTab('goals')}>
-                    Configure
-                  </button>
-                </div>
-                <div className="goals-list">
-                  {goals.map(goal => (
-                    <div key={goal.id} className="goal-progress-item">
-                      <div className="goal-header">
-                        <span>{goal.title}</span>
-                        <span>{goal.progress}%</span>
-                      </div>
-                      <div className="progress-bar-container">
-                        <div className="progress-bar-fill" style={{ width: `${goal.progress}%` }}></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Tasks Tab */}
-        {activeTab === 'tasks' && (
-          <div className="tab-content" style={{ padding: '32px', display: 'grid', gridTemplateColumns: '1fr 360px', gap: '32px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
-            {/* Task List */}
-            <div className="glass-card">
-              <span className="card-title">📋 High-Priority Backlog</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' }}>
-                {tasks.map(task => (
-                  <div 
-                    key={task.id} 
-                    className="task-item" 
-                    style={{ 
-                      flexDirection: 'row', 
-                      alignItems: 'center', 
-                      justifyContent: 'space-between',
-                      padding: '18px 24px',
-                      opacity: task.completed ? 0.6 : 1
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                      <input 
-                        type="checkbox" 
-                        checked={task.completed} 
-                        onChange={() => toggleTaskComplete(task.id)}
-                        style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                      />
-                      <div>
-                        <h3 style={{ 
-                          fontSize: '15px', 
-                          fontWeight: 600,
-                          textDecoration: task.completed ? 'line-through' : 'none'
-                        }}>{task.title}</h3>
-                        <p style={{ fontSize: '13px', color: 'hsl(var(--text-muted))', marginTop: '4px' }}>{task.description}</p>
-                      </div>
-                    </div>
-                    
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                      <div style={{ textAlign: 'right', fontSize: '12px' }}>
-                        <div>📅 {task.deadline}</div>
-                        <div style={{ color: 'hsl(var(--text-muted))', marginTop: '4px' }}>⏳ {task.estimatedHours} Hours Required</div>
-                      </div>
-                      <span className={`task-priority-dot ${task.priority}`} style={{ width: '10px', height: '10px' }}></span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Add Task Panel */}
-            <div className="glass-card">
-              <span className="card-title">➕ Add New Commitment</span>
-              <form onSubmit={handleAddTask} style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px' }}>
-                <div className="settings-group">
-                  <label className="settings-label">Task Title</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g., Code API endpoints" 
-                    className="api-input"
-                    value={newtaskTitle}
-                    onChange={e => setNewTaskTitle(e.target.value)}
-                    required
-                  />
-                </div>
-                
-                <div className="settings-group">
-                  <label className="settings-label">Description</label>
-                  <textarea 
-                    placeholder="Provide details for effort calculations..." 
-                    className="api-input"
-                    style={{ minHeight: '80px', resize: 'vertical' }}
-                    value={newtaskDesc}
-                    onChange={e => setNewTaskDesc(e.target.value)}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                  <div className="settings-group">
-                    <label className="settings-label">Estimated Effort (Hours)</label>
-                    <input 
-                      type="number" 
-                      min="1" 
-                      max="40" 
-                      className="api-input"
-                      value={newtaskHours}
-                      onChange={e => setNewTaskHours(Number(e.target.value))}
-                    />
-                  </div>
-
-                  <div className="settings-group">
-                    <label className="settings-label">Priority Urgency</label>
-                    <select 
-                      className="api-input" 
-                      value={newtaskPriority}
-                      onChange={e => setNewTaskPriority(e.target.value as any)}
-                      style={{ height: '43px' }}
-                    >
-                      <option value="high">🚨 High Priority</option>
-                      <option value="medium">⚡ Medium Priority</option>
-                      <option value="low">🌱 Low Priority</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '10px', padding: '12px' }}>
-                  🚀 Create & Analyze Task
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSettingsOpen(false)}
+                  className="bg-surface-2 text-muted-foreground hover:text-foreground text-[11px] font-semibold px-4 py-2 rounded-lg ring-1 ring-white/5 cursor-pointer"
+                >
+                  Cancel
                 </button>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Goals Tab */}
-        {activeTab === 'goals' && (
-          <div className="tab-content" style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px', height: 'calc(100vh - 70px)', overflowY: 'auto' }}>
-            <div className="glass-card">
-              <span className="card-title">🎯 Goal & Habit Tracker</span>
-              <p style={{ fontSize: '14px', color: 'hsl(var(--text-muted))' }}>
-                Define your long-term goals. The NexTask cognitive agent monitors your behavioral habits and warns you of slippage risks before you break your streak.
-              </p>
-              
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', marginTop: '16px' }}>
-                {goals.map(goal => (
-                  <div key={goal.id} className="glass-card" style={{ background: 'rgba(255,255,255,0.01)', gap: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <h3 style={{ fontSize: '15px', fontWeight: 600 }}>{goal.title}</h3>
-                      <span style={{ fontSize: '12px', background: 'rgba(168, 85, 247, 0.15)', color: 'hsl(var(--accent-purple))', padding: '4px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                        {goal.progress}%
-                      </span>
-                    </div>
-                    
-                    <div className="progress-bar-container">
-                      <div className="progress-bar-fill" style={{ width: `${goal.progress}%` }}></div>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'hsl(var(--text-muted))', marginTop: '4px' }}>
-                      <span>Target: {goal.targetDate}</span>
-                      <button 
-                        className="btn btn-secondary" 
-                        style={{ padding: '4px 8px', fontSize: '11px' }}
-                        onClick={() => handleLogGoalProgress(goal.id)}
-                      >
-                        ⚡ Log Progress
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                <button
+                  type="submit"
+                  disabled={isSavingKey || !apiKey.trim()}
+                  className="bg-accent hover:bg-accent/90 text-foreground text-[11px] font-semibold px-4 py-2 rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingKey ? "Configuring..." : "Save Configuration"}
+                </button>
               </div>
-            </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-            <div className="glass-card">
-              <span className="card-title">💡 Behavioral Diagnostics</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '14px' }}>
-                <div style={{ display: 'flex', gap: '12px', padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid var(--border-glass)' }}>
-                  <span style={{ fontSize: '20px' }}>📈</span>
-                  <div>
-                    <strong style={{ display: 'block', marginBottom: '4px' }}>Peak Cognitive Capacity: 9:00 AM – 11:30 AM</strong>
-                    <span style={{ color: 'hsl(var(--text-muted))' }}>Your historical task logs show 42% higher coding speeds and 15% fewer errors when working before noon. NexTask will prioritize technical tasks in the morning.</span>
-                  </div>
-                </div>
+      {/* Upgraded Top Nav */}
+      <header role="banner">
+        <TopNav
+          isDemoMode={isDemoMode}
+          isThinking={isThinking}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenFocus={() => setFocusOpen(true)}
+          onOpenCopilot={() => setCopilotOpen(true)}
+          onOpenA11y={() => setA11yOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+        />
+      </header>
 
-                <div style={{ display: 'flex', gap: '12px', padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid var(--border-glass)' }}>
-                  <span style={{ fontSize: '20px' }}>⚠️</span>
-                  <div>
-                    <strong style={{ display: 'block', marginBottom: '4px' }}>Slippage Hazard Warning</strong>
-                    <span style={{ color: 'hsl(var(--text-muted))' }}>Distraction threshold is highest on Friday afternoons. NexTask recommends configuring automated site blocker blocks for YouTube/Reddit during these slots.</span>
-                  </div>
-                </div>
+      {/* Main Upgraded 3-Column Command Dashboard */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Left column: Agent telemetry and alerts */}
+        <aside role="complementary" aria-label="Agent telemetry and risk alerts">
+          <AgentRail
+            alerts={alerts}
+            onAlertApprove={handleAlertApprove}
+            onAlertDismiss={handleAlertDismiss}
+            onVoiceResponse={refreshAll}
+            tasksCount={tasks.length}
+            lastSyncSeconds={lastSyncSeconds}
+          />
+        </aside>
+
+        {/* Center column: Primary dashboard pane */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-label="Dashboard"
+          className="flex-1 flex flex-col min-w-0 overflow-y-auto outline-none"
+        >
+          <div className="p-8 pb-32 max-w-5xl mx-auto w-full space-y-8">
+            {/* Streaming Executive Brief */}
+            <ExecutiveBrief
+              briefText={morningBriefText}
+              isLoading={isGeneratingBrief}
+              onRegenerate={handleRegenerateBrief}
+            />
+
+            {/* Smart Next Best Action Suggestion */}
+            <NextBestAction onAccept={() => setFocusOpen(true)} />
+
+            {/* Calendar Timeline and Meeting Prep Row */}
+            <section aria-label="Day timeline and next meeting" className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+              <div className="lg:col-span-3">
+                <DayTimeline />
               </div>
-            </div>
+              <div className="lg:col-span-2">
+                <MeetingPrep />
+              </div>
+            </section>
+
+            {/* Goals and habits section */}
+            <section aria-label="Goals and energy" className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {goals.slice(0, 2).map((g, i) => (
+                <GoalCard
+                  key={g.id}
+                  goal={g}
+                  delay={i * 120}
+                  onLogProgress={handleLogGoalProgress}
+                />
+              ))}
+              <FlowMeter />
+            </section>
+
+            {/* Active task priorities queue */}
+            <TaskList
+              tasks={tasks}
+              onCompleteTask={handleCompleteTask}
+              onAddTask={handleAddTask}
+            />
           </div>
-        )}
+        </main>
 
-        {/* Settings / API Credentials Tab */}
-        {activeTab === 'settings' && (
-          <div className="tab-content" style={{ padding: '32px', display: 'flex', justifyContent: 'center', alignItems: 'center', height: 'calc(100vh - 70px)' }}>
-            <div className="api-key-modal" style={{ background: 'rgba(20, 27, 43, 0.4)', backdropFilter: 'blur(16px)' }}>
-              <h2 style={{ fontSize: '22px', fontWeight: 700, letterSpacing: '-0.5px' }}>🔑 API Key Activation</h2>
-              <p style={{ fontSize: '14px', color: 'hsl(var(--text-muted))', lineHeight: '1.5' }}>
-                Enter your <strong>Google Gemini API Key</strong> to unlock deep agentic reasoning, active Google Workspace integrations, and live voice interactions. 
-                Your key is stored strictly on your local machine and is never sent to third parties.
-              </p>
+        {/* Right column: Email commitments triage */}
+        <aside role="complementary" aria-label="Inbox triage">
+          <InboxTriage
+            onAddTask={handleAddTask}
+            onRunTriageAgent={handleRunTriageAgent}
+            isTriaging={isTriaging}
+          />
+        </aside>
+      </div>
 
-              <form onSubmit={handleSaveApiKey} style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '10px' }}>
-                <div className="settings-group">
-                  <label className="settings-label">Gemini API Key (Google AI Studio)</label>
-                  <input 
-                    type="password" 
-                    placeholder="AIzaSy..." 
-                    className="api-input"
-                    value={apiKey}
-                    onChange={e => setApiKey(e.target.value)}
-                    required
-                  />
-                  <span style={{ fontSize: '11px', color: 'hsl(var(--text-muted))', marginTop: '4px', display: 'block' }}>
-                    Get a free API key instantly from <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" style={{ color: 'hsl(var(--accent-cyan))', textDecoration: 'none' }}>Google AI Studio</a>.
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', gap: '16px', width: '100%' }}>
-                  <button type="submit" className="btn btn-primary" style={{ flexGrow: 1, justifyContent: 'center', padding: '12px' }}>
-                    Activate Active Mode
-                  </button>
-                  <button 
-                    type="button" 
-                    className="btn btn-secondary" 
-                    onClick={() => {
-                      setIsDemoMode(true);
-                      setActiveTab('dashboard');
-                    }}
-                    style={{ flexGrow: 1, justifyContent: 'center' }}
-                  >
-                    Use Free Demo Mode
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-      </main>
+      {/* Upgraded Dashboard Modal overlays */}
+      <QuickCapture onOpenPalette={() => setPaletteOpen(true)} />
+      
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onAction={handleCommandAction}
+      />
+      
+      <FocusMode
+        open={focusOpen}
+        onClose={() => setFocusOpen(false)}
+      />
+      
+      <ShortcutsHint
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+      
+      <AICopilot
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        chatLog={chatLog}
+        onSendMessage={handleSendMessage}
+        isThinking={isThinking}
+      />
+      
+      <AccessibilitySettings
+        open={a11yOpen}
+        onClose={() => setA11yOpen(false)}
+      />
     </div>
   );
 }
