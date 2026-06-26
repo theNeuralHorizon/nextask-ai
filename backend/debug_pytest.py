@@ -12,7 +12,7 @@ try:
     print("Attributes in api_tests.test_api:")
     test_funcs = [attr for attr in dir(test_api) if attr.startswith("test_")]
     print("Test functions found in module:", test_funcs)
-except Exception as e:
+except Exception:
     print("Failed to import api_tests.test_api!")
     import traceback
     traceback.print_exc()
@@ -31,7 +31,7 @@ try:
 
     print("Running pytest collection...")
     pytest.main(["api_tests/test_api.py", "--collect-only", "-s"], plugins=[DiagnosticPlugin()])
-except Exception as e:
+except Exception:
     print("Failed to run pytest.main:")
     import traceback
     traceback.print_exc()
