@@ -194,3 +194,5 @@ def _mock_triage() -> list:
             "source_email": "Demo Request — NexTask integration for our team",
         },
     ]
+
+# Line ending normalization comment to force LF in repository
