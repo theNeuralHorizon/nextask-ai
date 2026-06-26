@@ -31,6 +31,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
   const streamRef = useRef<MediaStream | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const animFrameRef = useRef<number>(0);
   const statusRef = useRef<OrbStatus>("idle");
   const onResponseRef = useRef(onResponseReceived);
@@ -56,6 +57,10 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
     if (canvasRef.current) {
       canvasRef.current.getContext("2d")
         ?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
     }
     mediaRecorderRef.current = null;
     analyserRef.current = null;
@@ -233,6 +238,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
       streamRef.current = stream;
 
       const audioCtx = new AudioContext();
+      audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 64;
