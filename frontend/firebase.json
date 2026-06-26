@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "vibe2ship-500419-e149a",
     "public": "dist",
     "ignore": [
       "firebase.json",
