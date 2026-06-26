@@ -151,26 +151,35 @@ python -m pytest pytest_tests/ -v   # Tests
 ## 📂 Repository Structure
 
 ```
-nextask-ai/
+├── nextask-ai/
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml              # GitHub Actions CI (lint + test + build)
 │       └── cd-notify.yml       # Production smoke test after Cloud Build
 ├── backend/
 │   ├── main.py                 # FastAPI application
-│   ├── store.py                # In-memory data store (Firestore-compatible)
+│   ├── store.py                # NexTask in-memory data store
 │   ├── Dockerfile              # Cloud Run container
 │   ├── requirements.txt        # Python dependencies
 │   ├── agents/
-│   │   └── deadline_sentinel.py  # Proactive risk engine
+│   │   ├── deadline_sentinel.py # Proactive risk sentinel
+│   │   ├── inbox_triage.py      # AI inbox triage agent
+│   │   └── morning_brief.py     # AI morning briefing agent
+│   ├── voice/
+│   │   └── live_api_handler.py  # WebSocket voice companion handler
 │   └── pytest_tests/
 │       └── test_api.py         # Full API test suite
 ├── frontend/
 │   └── src/
-│       ├── App.tsx             # Main application
-│       └── components/
-│           ├── VoiceOrb.tsx    # Voice interface
-│           └── ProactiveAlert.tsx  # Alert cards
+│       ├── App.tsx             # Upgraded command center dashboard
+│       ├── components/
+│       │   └── nextask/        # Custom dashboard component modules
+│       │       ├── VoiceOrb.tsx # WebSocket Gemini voice companion
+│       │       ├── AICopilot.tsx # Integrated slide-out chat copilot
+│       │       └── ...
+│       └── hooks/
+│           ├── use-global-shortcuts.ts # Global keyboard shortcut listener
+│           └── ...
 ├── cloudbuild.yaml             # Google Cloud Build CD config
 └── README.md
 ```
