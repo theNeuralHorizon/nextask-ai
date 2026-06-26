@@ -376,24 +376,29 @@ def get_inbox_emails():
 
         # Find matching commitment from triage
         commitment = next(
-            (t["title"] for t in mock_tasks
-             if t.get("source_email", "") in email["subject"]
-             or email["subject"] in t.get("source_email", "")),
+            (
+                t["title"]
+                for t in mock_tasks
+                if t.get("source_email", "") in email["subject"]
+                or email["subject"] in t.get("source_email", "")
+            ),
             f"Follow up: {email['subject'][:50]}",
         )
 
         body = email.get("body", "")
         quote = (body[:120] + "…") if len(body) > 120 else body
 
-        result.append({
-            "id": email["id"],
-            "from": email["from"],
-            "subject": email["subject"],
-            "quote": quote,
-            "commitment": commitment,
-            "time": time_str,
-            "read": email.get("read", False),
-        })
+        result.append(
+            {
+                "id": email["id"],
+                "from": email["from"],
+                "subject": email["subject"],
+                "quote": quote,
+                "commitment": commitment,
+                "time": time_str,
+                "read": email.get("read", False),
+            }
+        )
     return result
 
 

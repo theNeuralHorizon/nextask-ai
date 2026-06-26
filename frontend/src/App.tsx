@@ -336,7 +336,7 @@ export default function App() {
   };
 
   // Handle voice response — log the conversation to chat history and refresh state
-  const handleVoiceResponse = async (heard: string, aiResponse: string) => {
+  const handleVoiceResponse = async (heard: string, _aiResponse: string) => {
     // Voice conversations are already logged server-side by the voice handler.
     // We just need to refresh local state to show the new chat messages.
     await refreshAll();
@@ -346,11 +346,6 @@ export default function App() {
     }
   };
 
-  const handleSaveApiKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    // API key is configured via backend .env — no UI action needed.
-    console.log("API key is managed via backend .env file.");
-  };
 
   // Handle Command Palette actions
   const handleCommandAction = async (id: string) => {

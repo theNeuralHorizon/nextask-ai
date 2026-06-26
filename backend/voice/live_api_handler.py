@@ -31,13 +31,12 @@ def _build_task_context(store_module) -> str:
         )[:5]
 
         task_lines = [
-            f"  [{t.get('priority','medium').upper()}] {t['title']} — due {t.get('deadline_label','TBD')}, "
+            f"  [{t.get('priority', 'medium').upper()}] {t['title']} — due {t.get('deadline_label', 'TBD')}, "
             f"est. {t.get('estimated_hours', 2)}h"
             for t in top_tasks
         ]
         goal_lines = [
-            f"  {g['title']}: {g.get('progress', 0)}% complete"
-            for g in goals
+            f"  {g['title']}: {g.get('progress', 0)}% complete" for g in goals
         ]
 
         context = "CURRENT TASKS:\n"
@@ -152,7 +151,9 @@ async def handle_voice_websocket(  # noqa: C901
                         await websocket.send_text(json.dumps({"type": "thinking"}))
 
                         # Build task context for task-aware responses
-                        task_context = _build_task_context(store_module) if store_module else ""
+                        task_context = (
+                            _build_task_context(store_module) if store_module else ""
+                        )
 
                         mime = "audio/webm;codecs=opus"
 
@@ -209,16 +210,27 @@ async def handle_voice_websocket(  # noqa: C901
                         except (json.JSONDecodeError, KeyError):
                             # If JSON parsing fails, use raw text as response
                             heard_text = ""
-                            response_text = raw if raw else "I received your audio but couldn't generate a response. Please try again."
+                            response_text = (
+                                raw
+                                if raw
+                                else "I received your audio but couldn't generate a response. Please try again."
+                            )
 
                         # Log voice conversation to chat history
                         if store_module:
                             if heard_text:
-                                store_module.append_chat("user", f"[Voice] {heard_text}")
+                                store_module.append_chat(
+                                    "user", f"[Voice] {heard_text}"
+                                )
                             store_module.append_chat("assistant", response_text)
                             # Update agent status
                             if hasattr(store_module, "update_agent_status"):
-                                store_module.update_agent_status("voice", f"Processed: \"{heard_text[:60]}\"" if heard_text else "Processed audio")
+                                store_module.update_agent_status(
+                                    "voice",
+                                    f'Processed: "{heard_text[:60]}"'
+                                    if heard_text
+                                    else "Processed audio",
+                                )
 
                         await websocket.send_text(
                             json.dumps(
