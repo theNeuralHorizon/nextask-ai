@@ -195,4 +195,5 @@ def _mock_triage() -> list:
         },
     ]
 
+
 # Line ending normalization comment to force LF in repository

@@ -181,4 +181,5 @@ def _mock_narrative(brief_data: dict) -> str:
             f"Use this lighter day to invest in strategic work."
         )
 
+
 # Line ending normalization comment to force LF in repository
