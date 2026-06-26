@@ -143,7 +143,7 @@ npm run dev
 ```bash
 cd backend
 python -m ruff check .          # Lint
-python -m pytest pytest_tests/ -v   # Tests
+python -m pytest api_tests/ -v   # Tests
 ```
 
 ---
@@ -167,7 +167,7 @@ python -m pytest pytest_tests/ -v   # Tests
 │   │   └── morning_brief.py     # AI morning briefing agent
 │   ├── voice/
 │   │   └── live_api_handler.py  # WebSocket voice companion handler
-│   └── pytest_tests/
+│   └── api_tests/
 │       └── test_api.py         # Full API test suite
 ├── frontend/
 │   └── src/
