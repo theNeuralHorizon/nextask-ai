@@ -33,11 +33,11 @@ jobs:
 
       - name: Diagnostic Import Check
         working-directory: backend
-        run: python -c "import sys; sys.path.insert(0, '.'); import pytest_tests.test_api"
+        run: python -c "import sys; sys.path.insert(0, '.'); import tests.test_api"
 
       - name: Run pytest test suite
         working-directory: backend
-        run: python -m pytest pytest_tests/test_api.py -vv --collect-only
+        run: python -m pytest tests/test_api.py -v --tb=short
 
   frontend:
     name: Frontend — Lint & Build
