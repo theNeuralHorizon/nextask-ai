@@ -116,15 +116,15 @@ def _generate_ai_narrative(
     """Generate a rich narrative summary using Gemini 1.5 Pro."""
     from google.genai import types
 
-    context = f"""Today is {brief_data['date']}.
+    context = f"""Today is {brief_data["date"]}.
     
-Pending Tasks: {brief_data['metrics']['total_tasks']} total
-- Critical: {brief_data['metrics']['critical_tasks']}
-- High priority: {brief_data['metrics']['high_priority_tasks']}
-- Active proactive alerts: {brief_data['metrics']['active_alerts']}
+Pending Tasks: {brief_data["metrics"]["total_tasks"]} total
+- Critical: {brief_data["metrics"]["critical_tasks"]}
+- High priority: {brief_data["metrics"]["high_priority_tasks"]}
+- Active proactive alerts: {brief_data["metrics"]["active_alerts"]}
 
 Top Priority Tasks:
-{chr(10).join([f"  {p['rank']}. [{p['priority'].upper()}] {p['title']} — Due: {p['deadline']}, Est: {p['hours']}h" for p in brief_data['priority_stack']])}
+{chr(10).join([f"  {p['rank']}. [{p['priority'].upper()}] {p['title']} — Due: {p['deadline']}, Est: {p['hours']}h" for p in brief_data["priority_stack"]])}
 
 Goals at Risk (< 30% progress):
 {chr(10).join([f"  - {g['title']}: {g['progress']}% complete" for g in low_progress_goals]) if low_progress_goals else "  None — all goals on track!"}

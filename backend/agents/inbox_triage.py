@@ -70,7 +70,7 @@ def triage_inbox(store, gemini_client=None) -> dict:
         try:
             email_summaries = "\n\n".join(
                 [
-                    f"Email {i+1} from {e['from']}:\nSubject: {e['subject']}\nBody: {e['body']}"
+                    f"Email {i + 1} from {e['from']}:\nSubject: {e['subject']}\nBody: {e['body']}"
                     for i, e in enumerate(SIMULATED_EMAILS)
                 ]
             )
