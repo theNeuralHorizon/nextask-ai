@@ -80,19 +80,38 @@ def run_sentinel(store_module) -> List[Dict]:
     Entry point called by the backend scheduler or on task creation.
     Returns newly created alerts (already added to store).
     """
-    tasks = store_module.get_all_tasks()
+    if hasattr(store_module, "update_agent_status"):
+        store_module.update_agent_status(
+            "sentinel", "Checking deadlines and calendar availability...", "running"
+        )
+    try:
+        tasks = store_module.get_all_tasks()
 
-    # Only analyse tasks not already alerted or completed
-    tasks_to_check = [
-        t for t in tasks if not t.get("alerted") and not t.get("completed")
-    ]
+        # Only analyse tasks not already alerted or completed
+        tasks_to_check = [
+            t for t in tasks if not t.get("alerted") and not t.get("completed")
+        ]
 
-    new_alerts = analyse_risks(tasks_to_check, store_module.calculate_free_hours_before)
+        new_alerts = analyse_risks(
+            tasks_to_check, store_module.calculate_free_hours_before
+        )
 
-    for alert in new_alerts:
-        store_module.add_alert(alert)
-        task_id = alert.get("task_id")
-        if task_id:
-            store_module.update_task(task_id, {"alerted": True})
+        for alert in new_alerts:
+            store_module.add_alert(alert)
+            task_id = alert.get("task_id")
+            if task_id:
+                store_module.update_task(task_id, {"alerted": True})
 
-    return new_alerts
+        if hasattr(store_module, "update_agent_status"):
+            store_module.update_agent_status(
+                "sentinel",
+                f"Analyzed {len(tasks)} tasks. Created {len(new_alerts)} risk alerts.",
+                "idle",
+            )
+        return new_alerts
+    except Exception as e:
+        if hasattr(store_module, "update_agent_status"):
+            store_module.update_agent_status(
+                "sentinel", f"Error: {str(e)[:80]}", "error"
+            )
+        raise
