@@ -244,15 +244,52 @@ async def handle_voice_websocket(  # noqa: C901
                         )
 
                     except Exception as gemini_err:  # noqa: BLE001
-                        err_msg = str(gemini_err)[:160]
-                        await websocket.send_text(
-                            json.dumps(
-                                {
-                                    "type": "error",
-                                    "text": f"Gemini processing error: {err_msg}",
-                                }
-                            )
+                        err_msg = str(gemini_err)
+                        is_quota = (
+                            "429" in err_msg
+                            or "quota" in err_msg.lower()
+                            or "exhausted" in err_msg.lower()
                         )
+
+                        if is_quota:
+                            fallback_text = (
+                                "Gemini API key is currently rate-limited (429 Quota Exceeded). "
+                                "I was able to hear your voice, but cannot process the response right now. "
+                                "Please check your backend billing details or try again later."
+                            )
+                            # Log voice conversation to chat history
+                            if store_module:
+                                store_module.append_chat("user", "[Voice Input]")
+                                store_module.append_chat(
+                                    "assistant", f"⚠️ {fallback_text}"
+                                )
+                                # Update agent status
+                                if hasattr(store_module, "update_agent_status"):
+                                    store_module.update_agent_status(
+                                        "voice",
+                                        "Quota Limit Exceeded (429)",
+                                        "error",
+                                    )
+
+                            await websocket.send_text(
+                                json.dumps(
+                                    {
+                                        "type": "response",
+                                        "text": fallback_text,
+                                        "heard": "Audio speech detected",
+                                        "demo": True,
+                                    }
+                                )
+                            )
+                        else:
+                            await websocket.send_text(
+                                json.dumps(
+                                    {
+                                        "type": "error",
+                                        "text": f"Gemini processing error: {err_msg[:160]}",
+                                    }
+                                )
+                            )
 
                 # ── Cancel / barge-in: discard buffer ──────────────────
                 elif msg_type == "cancel":

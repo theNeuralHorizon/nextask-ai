@@ -339,6 +339,20 @@ async def chat_proxy(
 
         return {"response": response_text, "demo": False}
     except Exception as e:
+        err_msg = str(e)
+        is_quota = (
+            "429" in err_msg
+            or "quota" in err_msg.lower()
+            or "exhausted" in err_msg.lower()
+        )
+        if is_quota:
+            fallback_text = (
+                "⚠️ [Quota Limit Exceeded (429)] The configured Gemini API key is currently rate-limited. "
+                "I have fallback capabilities enabled: how else can I assist you with your tasks or calendar?"
+            )
+            store.append_chat("assistant", fallback_text)
+            return {"response": fallback_text, "demo": True}
+
         # Clean up last user message if API failed, or log it
         raise HTTPException(status_code=500, detail=f"Gemini API Error: {str(e)}")
 
