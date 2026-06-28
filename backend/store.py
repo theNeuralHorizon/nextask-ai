@@ -289,3 +289,88 @@ def _format_ago(iso: str | None) -> str:
         return f"{secs // 3600}h ago"
     except Exception:
         return "unknown"
+
+
+def build_full_project_context() -> str:
+    """Build a comprehensive context string representing the current state of the dashboard."""
+    try:
+        now = datetime.now()
+        current_time_str = now.strftime("%A, %B %d, %Y, %I:%M %p")
+
+        # 1. Tasks
+        tasks = get_all_tasks()
+        pending_tasks = [t for t in tasks if not t.get("completed")]
+
+        task_lines = []
+        for t in pending_tasks:
+            task_lines.append(
+                f"- [{t.get('priority', 'medium').upper()}] {t['title']} "
+                f"(Due: {t.get('deadline_label', 'TBD')}, Est: {t.get('estimated_hours', 2)}h) "
+                f"- Description: {t.get('description', '')}"
+            )
+        task_str = "\n".join(task_lines) if task_lines else "None"
+
+        # 2. Calendar
+        events = get_calendar_events()
+        event_lines = []
+        for e in events:
+            try:
+                start_dt = datetime.fromisoformat(e["start"])
+                end_dt = datetime.fromisoformat(e["end"])
+                time_str = f"{start_dt.strftime('%b %d, %I:%M %p')} - {end_dt.strftime('%I:%M %p')}"
+            except Exception:
+                time_str = f"{e['start']} to {e['end']}"
+            flex_str = "Flexible" if e.get("is_flexible") else "Fixed"
+            event_lines.append(f"- {e['title']} ({time_str}, {flex_str})")
+        calendar_str = "\n".join(event_lines) if event_lines else "None"
+
+        # 3. Goals
+        goals = get_all_goals()
+        goal_lines = []
+        for g in goals:
+            goal_lines.append(
+                f"- {g['title']}: {g.get('progress', 0)}% complete "
+                f"(Target: {g.get('target_date', 'Continuous')}, Streak: {g.get('streak_days', 0)} days)"
+            )
+        goal_str = "\n".join(goal_lines) if goal_lines else "None"
+
+        # 4. Proactive Alerts
+        alerts = get_all_alerts()
+        alert_lines = []
+        for a in alerts:
+            alert_lines.append(
+                f"- [{a.get('category', 'general').upper()}] {a['title']}: {a.get('description', '')}"
+            )
+        alert_str = "\n".join(alert_lines) if alert_lines else "None"
+
+        # 5. Inbox Triage Summary
+        triage = get_triage_result()
+        if triage:
+            triage_str = (
+                f"Emails Analyzed: {triage.get('emails_analyzed', 0)}, "
+                f"Action Items Found: {triage.get('action_items_found', 0)}\n"
+            )
+            for item in triage.get("summary", []):
+                action_needed = "Yes" if item.get("requires_action") else "No"
+                triage_str += f"  * Email: '{item.get('email')}' from {item.get('from')} (Requires Action: {action_needed})\n"
+        else:
+            triage_str = "No email triage has been run yet."
+
+        # 6. Morning Brief Narrative
+        brief = get_morning_brief()
+        if brief and brief.get("narrative"):
+            brief_str = f"Morning Brief Narrative:\n{brief['narrative']}"
+        else:
+            brief_str = "No daily briefing generated yet."
+
+        return (
+            f"CURRENT DATE & TIME: {current_time_str}\n\n"
+            f"ACTIVE TASKS:\n{task_str}\n\n"
+            f"CALENDAR SCHEDULE:\n{calendar_str}\n\n"
+            f"USER GOALS:\n{goal_str}\n\n"
+            f"PROACTIVE ALERTS:\n{alert_str}\n\n"
+            f"INBOX TRIAGE SUMMARY:\n{triage_str.strip()}\n\n"
+            f"DAILY BRIEFING:\n{brief_str}"
+        )
+    except Exception as e:
+        return f"Productivity context unavailable: {e}"

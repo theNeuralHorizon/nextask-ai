@@ -326,3 +326,82 @@ def test_agents_status_endpoint():
         assert "status" in agent_data
         assert "last_result" in agent_data
         assert "last_run_display" in agent_data
+
+
+def test_chat_off_topic_decline():
+    """
+    Verify that if the AI copilot receives an off-topic query, the prompt
+    instructs the model to decline. We check that the generate_content call
+    is made with instructions detailing off-topic limits.
+    """
+    from unittest.mock import MagicMock
+    import store
+    import main
+    from main import app, get_gemini_client
+
+    store._chat_history.clear()
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "I am your Chief of Staff and NexTask productivity companion. I can only assist you with project tasks, goals, calendar events, emails, and dashboard productivity. Let's focus on your pending tasks."
+    mock_client.models.generate_content.return_value = mock_response
+
+    # Override client
+    app.dependency_overrides[get_gemini_client] = lambda: mock_client
+    old_key = main._user_api_key
+    main._user_api_key = "AIzaSyTestKey12345"
+
+    try:
+        response = client.post("/api/chat", json={"message": "tell me a joke"})
+        assert response.status_code == 200
+        assert "Chief of Staff" in response.json()["response"]
+
+        # Check call arguments
+        assert mock_client.models.generate_content.called
+        call_kwargs = mock_client.models.generate_content.call_args[1]
+        system_instruction = call_kwargs["config"].system_instruction
+        assert "STRICT SCOPE LIMITATION" in system_instruction
+        assert "OFF-TOPIC HANDLING" in system_instruction
+    finally:
+        app.dependency_overrides.clear()
+        main._user_api_key = old_key
+
+
+def test_chat_project_context_injected():
+    """
+    Verify that the current tasks and goals context is properly compiled and
+    injected into the system instructions for generate_content.
+    """
+    from unittest.mock import MagicMock
+    import store
+    import main
+    from main import app, get_gemini_client
+
+    store._chat_history.clear()
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "Here is your progress summary."
+    mock_client.models.generate_content.return_value = mock_response
+
+    app.dependency_overrides[get_gemini_client] = lambda: mock_client
+    old_key = main._user_api_key
+    main._user_api_key = "AIzaSyTestKey12345"
+
+    try:
+        response = client.post(
+            "/api/chat", json={"message": "what is my schedule today?"}
+        )
+        assert response.status_code == 200
+
+        # Check call arguments to see if full project context was injected
+        assert mock_client.models.generate_content.called
+        call_kwargs = mock_client.models.generate_content.call_args[1]
+        system_instruction = call_kwargs["config"].system_instruction
+        assert "CURRENT DATE & TIME" in system_instruction
+        assert "ACTIVE TASKS" in system_instruction
+        assert "CALENDAR SCHEDULE" in system_instruction
+        assert "USER GOALS" in system_instruction
+    finally:
+        app.dependency_overrides.clear()
+        main._user_api_key = old_key

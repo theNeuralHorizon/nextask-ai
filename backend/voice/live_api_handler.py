@@ -18,34 +18,9 @@ from google.genai import types
 
 def _build_task_context(store_module) -> str:
     """Build a concise task/goal context string for the AI system prompt."""
-    try:
-        tasks = store_module.get_all_tasks()
-        goals = store_module.get_all_goals()
-
-        pending = [t for t in tasks if not t.get("completed", False)]
-        # Top 5 by priority
-        priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        top_tasks = sorted(
-            pending,
-            key=lambda t: priority_order.get(t.get("priority", "medium"), 2),
-        )[:5]
-
-        task_lines = [
-            f"  [{t.get('priority', 'medium').upper()}] {t['title']} — due {t.get('deadline_label', 'TBD')}, "
-            f"est. {t.get('estimated_hours', 2)}h"
-            for t in top_tasks
-        ]
-        goal_lines = [
-            f"  {g['title']}: {g.get('progress', 0)}% complete" for g in goals
-        ]
-
-        context = "CURRENT TASKS:\n"
-        context += "\n".join(task_lines) if task_lines else "  (none)"
-        context += "\n\nGOALS:\n"
-        context += "\n".join(goal_lines) if goal_lines else "  (none)"
-        return context
-    except Exception:
-        return "(task context unavailable)"
+    if store_module and hasattr(store_module, "build_full_project_context"):
+        return store_module.build_full_project_context()
+    return "(task context unavailable)"
 
 
 async def handle_voice_websocket(  # noqa: C901
@@ -157,21 +132,26 @@ async def handle_voice_websocket(  # noqa: C901
 
                         mime = "audio/webm;codecs=opus"
 
-                        # Ask Gemini to both transcribe AND respond with task awareness
                         full_prompt = (
-                            "You are NexTask AI, embedded in a smart productivity dashboard. "
-                            "A user just spoke to you via voice. "
+                            "You are NexTask AI, the user's Chief of Staff and Proactive Productivity Companion. "
+                            "You are embedded in their NexTask dashboard and have full access to their task list, goals, calendar, and email triage.\n\n"
                             "Your job is to:\n"
-                            "1. Transcribe exactly what you heard (field 'heard')\n"
-                            "2. Give a helpful, concise response (2-3 sentences) based on their request "
-                            "and their current task context (field 'response')\n"
-                            "Your response will be spoken aloud — NO markdown, NO bullet points.\n"
-                            "Be direct, warm, and action-oriented.\n\n"
+                            "1. Transcribe exactly what you heard in the audio in the 'heard' field.\n"
+                            "2. Provide a spoken response in the 'response' field. "
+                            "The response will be spoken aloud — NO markdown, NO bullet points, NO special formatting.\n\n"
+                            "STRICT SCOPE LIMITATION:\n"
+                            "- You MUST ONLY answer questions, execute actions, or discuss topics directly related to the user's productivity "
+                            "dashboard (tasks, deadlines, calendar events, schedules, goals, streaks, email triage, and active alerts).\n"
+                            "- If the user asks about unrelated topics (general knowledge, coding, chitchat, jokes, philosophy, sports, etc.), "
+                            "you MUST politely decline to answer, state your role as their Chief of Staff, and pivot back to their tasks. "
+                            "For example: 'I am your Chief of Staff and NexTask productivity companion. I can only assist you with project tasks, "
+                            "goals, calendar events, emails, and dashboard productivity. Let's focus on your pending tasks.'\n"
+                            "- Keep the response direct, warm, and concise (2-3 sentences).\n\n"
                             f"USER'S CURRENT CONTEXT:\n{task_context}\n\n"
                             "Respond ONLY with valid JSON in exactly this format "
                             "(no markdown fences, no extra text):\n"
                             '{"heard": "<exact transcription of what you heard>", '
-                            '"response": "<your helpful 2-3 sentence response>"}'
+                            '"response": "<your helpful response>"}'
                         )
 
                         response = client.models.generate_content(  # type: ignore[attr-defined]
