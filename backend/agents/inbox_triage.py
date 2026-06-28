@@ -91,7 +91,7 @@ EMAILS:
             from google.genai import types
 
             response = gemini_client.models.generate_content(
-                model="gemini-1.5-flash",  # Use Flash for speed in background tasks
+                model="gemini-2.5-flash",  # Use Flash for speed in background tasks
                 contents=[
                     types.Content(
                         role="user", parts=[types.Part.from_text(text=prompt)]

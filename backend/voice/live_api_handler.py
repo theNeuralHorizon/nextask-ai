@@ -175,7 +175,7 @@ async def handle_voice_websocket(  # noqa: C901
                         )
 
                         response = client.models.generate_content(  # type: ignore[attr-defined]
-                            model="gemini-2.0-flash",
+                            model="gemini-2.5-flash",
                             contents=types.Content(
                                 role="user",
                                 parts=[
@@ -245,17 +245,22 @@ async def handle_voice_websocket(  # noqa: C901
 
                     except Exception as gemini_err:  # noqa: BLE001
                         err_msg = str(gemini_err)
-                        is_quota = (
+                        is_fallback = (
                             "429" in err_msg
                             or "quota" in err_msg.lower()
                             or "exhausted" in err_msg.lower()
+                            or "getaddrinfo" in err_msg
+                            or "ssl" in err_msg.lower()
+                            or "timeout" in err_msg.lower()
+                            or "404" in err_msg
+                            or "not found" in err_msg.lower()
                         )
 
-                        if is_quota:
+                        if is_fallback:
                             fallback_text = (
-                                "Gemini API key is currently rate-limited (429 Quota Exceeded). "
-                                "I was able to hear your voice, but cannot process the response right now. "
-                                "Please check your backend billing details or try again later."
+                                "The voice companion is currently running in offline fallback mode. "
+                                "I can hear your audio, but the Gemini API is rate-limited or unreachable. "
+                                "You can continue using the dashboard controls for scheduling, alerts, and task tracking."
                             )
                             # Log voice conversation to chat history
                             if store_module:
@@ -267,7 +272,7 @@ async def handle_voice_websocket(  # noqa: C901
                                 if hasattr(store_module, "update_agent_status"):
                                     store_module.update_agent_status(
                                         "voice",
-                                        "Quota Limit Exceeded (429)",
+                                        "Offline Fallback (Gemini Offline)",
                                         "error",
                                     )
 

@@ -143,7 +143,7 @@ Context:
 {context}"""
 
     response = gemini_client.models.generate_content(
-        model="gemini-1.5-pro",
+        model="gemini-2.5-flash",
         contents=[
             types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
         ],

@@ -326,9 +326,9 @@ async def chat_proxy(
         if contents and contents[0].role != "user":
             contents = contents[1:]
 
-        # Generate response from Gemini 1.5 Pro
+        # Generate response from Gemini 2.5 Flash
         response = client.models.generate_content(
-            model="gemini-1.5-pro", contents=contents
+            model="gemini-2.5-flash", contents=contents
         )
 
         response_text = response.text
@@ -340,16 +340,54 @@ async def chat_proxy(
         return {"response": response_text, "demo": False}
     except Exception as e:
         err_msg = str(e)
-        is_quota = (
+        is_fallback_case = (
             "429" in err_msg
             or "quota" in err_msg.lower()
             or "exhausted" in err_msg.lower()
+            or "getaddrinfo" in err_msg
+            or "ssl" in err_msg.lower()
+            or "timeout" in err_msg.lower()
+            or "404" in err_msg
+            or "not found" in err_msg.lower()
         )
-        if is_quota:
-            fallback_text = (
-                "⚠️ [Quota Limit Exceeded (429)] The configured Gemini API key is currently rate-limited. "
-                "I have fallback capabilities enabled: how else can I assist you with your tasks or calendar?"
-            )
+        if is_fallback_case:
+            user_input = chat_req.message.lower()
+
+            if (
+                "schedule" in user_input
+                or "calendar" in user_input
+                or "meeting" in user_input
+            ):
+                fallback_text = (
+                    "📅 [Demo Mode Fallback] I noticed you're asking about scheduling. "
+                    "I can reschedule your 11 AM internal sync and block out 4 hours of focus time tomorrow to "
+                    "protect your 'Q3 Financial Analysis' task. Would you like me to execute this scheduling adjustment?"
+                )
+            elif (
+                "email" in user_input or "inbox" in user_input or "triage" in user_input
+            ):
+                fallback_text = (
+                    "📧 [Demo Mode Fallback] I have triaged your simulated Gmail inbox. "
+                    "I found 5 key emails. The highest priority is a section for the Q3 Financial Report due from Sarah Chen by Thursday EOD. "
+                    "I have automatically created a high-risk task for this."
+                )
+            elif (
+                "brief" in user_input
+                or "summary" in user_input
+                or "today" in user_input
+            ):
+                fallback_text = (
+                    "☀️ [Demo Mode Fallback] Here is your morning brief. "
+                    "You have 3 pending tasks, 1 critical risk, and 1 proactive alert. "
+                    "Your primary focus today should be completing the regional section for the Q3 Financial Report."
+                )
+            else:
+                fallback_text = (
+                    f"⚠️ [API Offline / Quota Fallback] I received your request: '{chat_req.message}'. "
+                    "The Gemini API is currently offline, rate-limited, or unreachable. "
+                    "I am standing by in offline mode to assist you with local tasks, calendar blocking, and email triage."
+                )
+
             store.append_chat("assistant", fallback_text)
             return {"response": fallback_text, "demo": True}
 
