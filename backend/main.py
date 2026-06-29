@@ -157,6 +157,16 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def read_root():
+    return {
+        "status": "healthy",
+        "service": "NexTask Backend API",
+        "version": "1.0.0",
+        "documentation": "/docs",
+    }
+
+
 # Simple Pydantic models for request validation
 # Simple Pydantic models for request validation
 class ChatRequest(BaseModel):

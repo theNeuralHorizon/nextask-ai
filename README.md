@@ -5,7 +5,7 @@
 
 ### 🔗 Deployed Web Application
 - **Frontend App (Vite + React)**: [https://vibe2ship-500419-e149a.web.app](https://vibe2ship-500419-e149a.web.app)
-- **FastAPI API (Google Cloud Run)**: [https://nextask-backend-hbjzgyajtq-el.a.run.app](https://nextask-backend-hbjzgyajtq-el.a.run.app)
+- **Backend API Docs (Swagger)**: [https://nextask-backend-hbjzgyajtq-el.a.run.app/docs](https://nextask-backend-hbjzgyajtq-el.a.run.app/docs)
 
 ---
 
