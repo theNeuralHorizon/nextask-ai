@@ -82,13 +82,13 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between mt-2">
-        <p className="text-[11px] text-dim font-mono truncate max-w-[20ch]">{meta}</p>
+      <div className="flex items-center justify-between mt-2 gap-2">
+        <p className="text-[11px] text-dim font-mono leading-none">{meta}</p>
         
         <button
           disabled={isUpdating}
           onClick={handleLogClick}
-          className="text-[10px] font-mono text-accent hover:text-accent/80 bg-accent/5 border border-accent/15 px-2.5 py-1 rounded-md hover:bg-accent/10 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+          className="text-[10px] font-mono text-accent hover:text-accent/80 bg-accent/5 border border-accent/15 px-2.5 py-1.5 rounded-md hover:bg-accent/10 transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
         >
           {isUpdating ? "+..." : "+5% Log"}
         </button>
