@@ -82,8 +82,13 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
         </div>
       </div>
  
-      <div className="flex items-center justify-between mt-2 gap-2">
-        <p className="text-[11px] text-dim font-mono leading-none" title={meta}>{meta}</p>
+      <div className="flex items-center justify-between mt-2 gap-2 min-w-0">
+        <div className="relative group/tooltip flex-1 min-w-0">
+          <p className="text-[11px] text-dim font-mono leading-none truncate cursor-help">{meta}</p>
+          <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover/tooltip:block bg-surface ring-1 ring-white/10 text-foreground text-[10px] p-2.5 rounded-lg shadow-2xl z-50 whitespace-normal w-64 break-words leading-normal">
+            {meta}
+          </div>
+        </div>
         
         <button
           disabled={isUpdating}

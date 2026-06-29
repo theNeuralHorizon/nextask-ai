@@ -69,7 +69,12 @@ export function MeetingPrep() {
               <span className="text-[9px] font-mono text-accent bg-accent/10 px-1 rounded shrink-0 uppercase tracking-wider">
                 {p.type}
               </span>
-              <p className="text-muted-foreground truncate" title={p.label}>{p.label}</p>
+              <div className="relative group/tooltip flex-1 min-w-0">
+                <p className="text-muted-foreground truncate cursor-help">{p.label}</p>
+                <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover/tooltip:block bg-surface ring-1 ring-white/10 text-foreground text-[10px] p-2.5 rounded-lg shadow-2xl z-50 whitespace-normal w-64 break-words leading-normal">
+                  {p.label}
+                </div>
+              </div>
             </div>
           ))}
           {prepMaterials.length === 0 && (
