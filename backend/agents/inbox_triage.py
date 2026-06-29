@@ -145,7 +145,8 @@ EMAILS:
                 "email": e.get("subject", "(no subject)"),
                 "from": e.get("from", "unknown"),
                 "requires_action": any(
-                    t.get("source_email", "") in e.get("subject", "") for t in extracted_tasks
+                    t.get("source_email", "") in e.get("subject", "")
+                    for t in extracted_tasks
                 ),
             }
             for e in emails

@@ -7,7 +7,7 @@ and falls back to simulated emails when not authenticated.
 import os
 import json
 import base64
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -137,7 +137,8 @@ def fetch_real_emails(store_module, max_results: int = 20) -> list[dict]:
                     .execute()
                 )
                 headers = {
-                    h["name"].lower(): h["value"] for h in msg_data["payload"]["headers"]
+                    h["name"].lower(): h["value"]
+                    for h in msg_data["payload"]["headers"]
                 }
 
                 # Extract body
@@ -148,12 +149,14 @@ def fetch_real_emails(store_module, max_results: int = 20) -> list[dict]:
                         if part["mimeType"] == "text/plain":
                             data = part.get("body", {}).get("data", "")
                             if data:
-                                body = base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
+                                body = base64.urlsafe_b64decode(data).decode(
+                                    "utf-8", errors="replace"
+                                )
                             break
                 elif payload.get("body", {}).get("data"):
-                    body = base64.urlsafe_b64decode(
-                        payload["body"]["data"]
-                    ).decode("utf-8", errors="replace")
+                    body = base64.urlsafe_b64decode(payload["body"]["data"]).decode(
+                        "utf-8", errors="replace"
+                    )
 
                 internal_date = int(msg_data.get("internalDate", 0))
                 received_dt = datetime.fromtimestamp(internal_date / 1000)
@@ -172,7 +175,9 @@ def fetch_real_emails(store_module, max_results: int = 20) -> list[dict]:
                 print(f"Error parsing email {msg['id']}: {e}")
                 continue
 
-        store_module.append_activity("inbox", f"Fetched {len(emails)} emails from Gmail API")
+        store_module.append_activity(
+            "inbox", f"Fetched {len(emails)} emails from Gmail API"
+        )
         return emails
 
     except HttpError as e:

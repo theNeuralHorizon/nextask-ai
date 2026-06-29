@@ -300,7 +300,9 @@ def get_gmail_credentials() -> Dict:
     return _gmail_credentials
 
 
-def set_gmail_credentials(access_token: str | None, refresh_token: str | None, expires_in: int | None):
+def set_gmail_credentials(
+    access_token: str | None, refresh_token: str | None, expires_in: int | None
+):
     global _gmail_credentials
     expires_at_ts = None
     if expires_in:
@@ -364,7 +366,10 @@ def get_prep_materials(event_id: str) -> List[Dict]:
     materials = []
     if "standup" in title_lower or "sync" in title_lower:
         materials = [
-            {"type": "Action Items", "label": "Review yesterday's action items and blockers"},
+            {
+                "type": "Action Items",
+                "label": "Review yesterday's action items and blockers",
+            },
             {"type": "PR", "label": "PR #247 — feature/payment-gateway needs review"},
         ]
     elif "client" in title_lower or "presentation" in title_lower:
@@ -374,7 +379,10 @@ def get_prep_materials(event_id: str) -> List[Dict]:
         ]
     elif "review" in title_lower:
         materials = [
-            {"type": "Telemetry", "label": "p99 latency auth path — check latest metrics"},
+            {
+                "type": "Telemetry",
+                "label": "p99 latency auth path — check latest metrics",
+            },
             {"type": "PR", "label": "PR #247 — feature/payment-gateway"},
         ]
     elif "marketing" in title_lower:

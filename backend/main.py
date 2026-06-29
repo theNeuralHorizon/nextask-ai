@@ -1,5 +1,6 @@
 import os
 import html
+import secrets
 from datetime import datetime
 from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -541,8 +542,15 @@ async def chat_proxy(
                 or "calendar" in user_input
                 or "meeting" in user_input
             ):
-                pending_tasks = [t for t in store.get_all_tasks() if not t.get("completed")]
-                task_str = ", ".join([f"{t['title']} ({t.get('estimated_hours', 2)}h)" for t in pending_tasks[:3]])
+                pending_tasks = [
+                    t for t in store.get_all_tasks() if not t.get("completed")
+                ]
+                task_str = ", ".join(
+                    [
+                        f"{t['title']} ({t.get('estimated_hours', 2)}h)"
+                        for t in pending_tasks[:3]
+                    ]
+                )
                 fallback_text = (
                     f"I can see your schedule. You have {len(pending_tasks)} pending tasks including {task_str}. "
                     f"Would you like me to help reschedule meetings or block focus time?"
@@ -567,7 +575,9 @@ async def chat_proxy(
                 or "summary" in user_input
                 or "today" in user_input
             ):
-                pending_tasks = [t for t in store.get_all_tasks() if not t.get("completed")]
+                pending_tasks = [
+                    t for t in store.get_all_tasks() if not t.get("completed")
+                ]
                 alerts = store.get_all_alerts()
                 fallback_text = (
                     f"Here's your status: {len(pending_tasks)} pending tasks, "
@@ -591,7 +601,6 @@ async def chat_proxy(
 # --------------------------------------------------------------------------- #
 # Gmail OAuth Endpoints
 # --------------------------------------------------------------------------- #
-import secrets
 
 
 @app.get("/api/gmail/auth-url")
@@ -763,57 +772,6 @@ def get_inbox_triage():
     return store.get_triage_result()
 
 
-@app.get("/api/agents/inbox/emails")
-def get_inbox_emails():
-    """Return enriched email list for InboxTriage frontend component."""
-    from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage
-    from datetime import datetime as _dt
-
-    mock_tasks = _mock_triage()
-    now = _dt.now()
-    result = []
-    for email in SIMULATED_EMAILS:
-        try:
-            received = _dt.fromisoformat(email["received"])
-            delta = now - received
-            total_secs = int(delta.total_seconds())
-            if total_secs < 3600:
-                time_str = f"{total_secs // 60}m ago"
-            elif delta.days == 0:
-                time_str = f"{total_secs // 3600}h ago"
-            else:
-                time_str = f"{delta.days}d ago"
-        except Exception:
-            time_str = "recently"
-
-        # Find matching commitment from triage
-        commitment = next(
-            (
-                t["title"]
-                for t in mock_tasks
-                if t.get("source_email", "") in email["subject"]
-                or email["subject"] in t.get("source_email", "")
-            ),
-            f"Follow up: {email['subject'][:50]}",
-        )
-
-        body = email.get("body", "")
-        quote = (body[:120] + "…") if len(body) > 120 else body
-
-        result.append(
-            {
-                "id": email["id"],
-                "from": email["from"],
-                "subject": email["subject"],
-                "quote": quote,
-                "commitment": commitment,
-                "time": time_str,
-                "read": email.get("read", False),
-            }
-        )
-    return result
-
-
 @app.post("/api/agents/triage")
 @limiter.limit("10/minute")
 def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
@@ -833,7 +791,10 @@ def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
             f"Analyzed {result.get('emails_analyzed', 0)} emails ({source}), found {result.get('action_items_found', 0)} action items",
             "idle",
         )
-        store.append_activity("inbox", f"Inbox triage complete ({source}) · {result.get('action_items_found', 0)} action items")
+        store.append_activity(
+            "inbox",
+            f"Inbox triage complete ({source}) · {result.get('action_items_found', 0)} action items",
+        )
         return result
     except Exception as e:
         store.update_agent_status("triage", f"Error: {str(e)[:80]}", "error")
@@ -859,7 +820,10 @@ def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
             f"Brief generated ({mode}) for {result.get('date', 'today')}",
             "idle",
         )
-        store.append_activity("brief", f"Brief composed from {result.get('metrics', {}).get('total_tasks', 0)} signals")
+        store.append_activity(
+            "brief",
+            f"Brief composed from {result.get('metrics', {}).get('total_tasks', 0)} signals",
+        )
         return result
     except Exception as e:
         store.update_agent_status("brief", f"Error: {str(e)[:80]}", "error")
