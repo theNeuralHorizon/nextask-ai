@@ -48,6 +48,14 @@ SIMULATED_EMAILS = [
         "received": (datetime.now() - timedelta(hours=1)).isoformat(),
         "read": False,
     },
+    {
+        "id": "email-006",
+        "from": "sarah.kim@company.com",
+        "subject": "Auth Latency Regression in Production",
+        "body": "Hi, we've noticed a significant latency regression in the OAuth login flow since yesterday's release. P99 latency is up to 4.2 seconds. Could you please look into this and draft a fix? Let me know when it's resolved.",
+        "received": (datetime.now() - timedelta(hours=3)).isoformat(),
+        "read": False,
+    },
 ]
 
 

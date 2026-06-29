@@ -578,6 +578,88 @@ async def chat_proxy(
                     "Let's focus on your pending tasks."
                 )
             elif (
+                "reply" in user_input
+                or "draft" in user_input
+                or "sarah" in user_input
+                or "email" in user_input
+            ):
+                from agents.inbox_triage import SIMULATED_EMAILS
+                matching_email = None
+                for e in SIMULATED_EMAILS:
+                    if "sarah" in user_input and "sarah" in e["from"].lower():
+                        matching_email = e
+                        break
+                    elif "latency" in user_input and "latency" in e["subject"].lower():
+                        matching_email = e
+                        break
+                    elif "report" in user_input and "report" in e["subject"].lower():
+                        matching_email = e
+                        break
+
+                if matching_email:
+                    sender = matching_email["from"]
+                    subject = matching_email["subject"]
+                    body = matching_email["body"]
+                    if "latency" in subject.lower() or "latency" in body.lower():
+                        draft = (
+                            f"Subject: Re: {subject}\n\n"
+                            f"Hi Sarah,\n\n"
+                            f"Thanks for raising this. I've noted the P99 latency increase to 4.2 seconds in the OAuth login flow. "
+                            f"I'm checking the OAuth code verifier state and database session pools. We will deploy a hotfix shortly to resolve it.\n\n"
+                            f"Best regards,\n[Your Name]"
+                        )
+                    elif "report" in subject.lower() or "report" in body.lower():
+                        draft = (
+                            f"Subject: Re: {subject}\n\n"
+                            f"Hi Sarah,\n\n"
+                            f"Thanks for the reminder. I am finalizing my section on regional performance (revenue breakdown and cost analysis) "
+                            f"and will send it over before the 5 PM EOD Thursday deadline.\n\n"
+                            f"Best,\n[Your Name]"
+                        )
+                    else:
+                        draft = (
+                            f"Subject: Re: {subject}\n\n"
+                            f"Hi,\n\n"
+                            f"Thanks for your email regarding '{subject}'. I have received your request and am looking into it. "
+                            f"I will follow up with you as soon as I have an update.\n\n"
+                            f"Best regards,\n[Your Name]"
+                        )
+                    fallback_text = (
+                        f"Here is a draft reply for {sender} regarding '{subject}':\n\n{draft}"
+                    )
+                else:
+                    fallback_text = (
+                        "I can help you draft a reply. Which email or sender would you like me to respond to? "
+                        "You can specify a name or subject from your inbox."
+                    )
+            elif (
+                "predict" in user_input
+                or "ship" in user_input
+                or "velocity" in user_input
+            ):
+                from agents.analytics import ProductivityTrendDetector
+                tasks = store.get_all_tasks()
+                trends = ProductivityTrendDetector.detect_trends_and_anomalies(tasks)
+                velocity = trends.get("weekly_velocity", 0)
+                avg_completions = trends.get("average_completions_per_day", 0.0)
+                pending_count = len([t for t in tasks if not t.get("completed")])
+                if velocity > 0:
+                    days_needed = pending_count / max(0.1, avg_completions)
+                    on_track = days_needed <= 4.0
+                    confidence = max(50, min(95, int(100 - (days_needed * 8))))
+                    status = "on track" if on_track else "at risk"
+                    fallback_text = (
+                        f"Based on your velocity model ({velocity} completions/week, average {avg_completions:.1f} tasks/day), "
+                        f"your timeline to ship by Friday is currently {status}. With {pending_count} pending tasks, "
+                        f"we predict a {confidence}% confidence level of shipping successfully."
+                    )
+                else:
+                    fallback_text = (
+                        f"You currently have {pending_count} pending tasks. "
+                        f"I don't have enough completion history to run the velocity model yet, "
+                        f"but completing 1-2 tasks today will establish a baseline streak."
+                    )
+            elif (
                 "schedule" in user_input
                 or "calendar" in user_input
                 or "meeting" in user_input
@@ -627,7 +709,7 @@ async def chat_proxy(
             else:
                 fallback_text = (
                     f"I received your request. The Gemini API is currently offline — "
-                    f"I'm operating with local data. I can see {task_context[:200]} "
+                    f"I'm operating with local data. I can see {task_context[:200]}... "
                     f"How would you like me to help?"
                 )
 

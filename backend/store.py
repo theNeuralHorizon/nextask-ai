@@ -620,18 +620,34 @@ def build_full_project_context() -> str:
             )
         alert_str = "\n".join(alert_lines) if alert_lines else "None"
 
-        # 5. Inbox Triage Summary
+        # 5. Active Emails & Inbox Triage Summary
+        try:
+            from agents.inbox_triage import SIMULATED_EMAILS
+            emails = SIMULATED_EMAILS
+        except Exception:
+            emails = []
+
+        email_lines = []
+        for e in emails:
+            email_lines.append(
+                f"  * From: {e.get('from', '')} | Subject: '{e.get('subject', '')}' | Body: '{e.get('body', '')}'"
+            )
+        email_str = "\n".join(email_lines) if email_lines else "None"
+
         triage = get_triage_result()
         if triage:
             triage_str = (
-                f"Emails Analyzed: {triage.get('emails_analyzed', 0)}, "
-                f"Action Items Found: {triage.get('action_items_found', 0)}\n"
+                f"Triage Analysis:\n"
+                f"  - Emails Analyzed: {triage.get('emails_analyzed', 0)}\n"
+                f"  - Action Items Found: {triage.get('action_items_found', 0)}\n"
             )
             for item in triage.get("summary", []):
                 action_needed = "Yes" if item.get("requires_action") else "No"
                 triage_str += f"  * Email: '{item.get('email')}' from {item.get('from')} (Requires Action: {action_needed})\n"
         else:
             triage_str = "No email triage has been run yet."
+
+        triage_str = f"Active Emails in Inbox:\n{email_str}\n\n{triage_str}"
 
         # 6. Morning Brief Narrative
         brief = get_morning_brief()
