@@ -31,6 +31,7 @@ steps:
       - '--platform=managed'
       - '--allow-unauthenticated'
       - '--set-secrets=GEMINI_API_KEY=GEMINI_API_KEY:latest'
+      - '--update-env-vars=OAUTH_CALLBACK_URL=https://nextask-backend-hbjzgyajtq-el.a.run.app/api/gmail/callback,FRONTEND_URL=https://vibe2ship-500419-e149a.web.app,CORS_ORIGINS=https://vibe2ship-500419-e149a.web.app'
       - '--min-instances=1'
       - '--memory=512Mi'
       - '--port=8080'

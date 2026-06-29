@@ -1,14 +1,32 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
 export function FocusMode({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [seconds, setSeconds] = useState(25 * 60);
   const [running, setRunning] = useState(true);
+  const [taskName, setTaskName] = useState("Deep Work");
+  const [taskMeta, setTaskMeta] = useState("Focus block");
 
   useEffect(() => {
     if (open) {
       setSeconds(25 * 60);
       setRunning(true);
+      // Fetch the highest priority task for display
+      fetch(`${API_BASE}/api/tasks`).then(r => r.ok && r.json()).then(tasks => {
+        if (tasks && tasks.length > 0) {
+          const pending = tasks.filter((t: any) => !t.completed);
+          if (pending.length > 0) {
+            const top = pending.sort((a: any, b: any) => {
+              const pri: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+              return (pri[a.priority] || 2) - (pri[b.priority] || 2);
+            })[0];
+            setTaskName(top.title);
+            setTaskMeta(`${top.estimated_hours}h · ${top.priority} priority`);
+          }
+        }
+      }).catch(() => {});
     }
   }, [open]);
 
@@ -46,8 +64,8 @@ export function FocusMode({ open, onClose }: { open: boolean; onClose: () => voi
       <div className="text-center space-y-10">
         <div className="space-y-2">
           <p className="text-[11px] font-mono uppercase tracking-[0.3em] text-dim">Current Block</p>
-          <h2 className="text-2xl font-medium">Technical Debt Review</h2>
-          <p className="text-sm text-muted-foreground">Stability Patch · Phase 2</p>
+          <h2 className="text-2xl font-medium">{taskName}</h2>
+          <p className="text-sm text-muted-foreground">{taskMeta}</p>
         </div>
 
         <div className="relative size-[320px] mx-auto">

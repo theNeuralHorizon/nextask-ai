@@ -1,22 +1,54 @@
-export function MeetingPrep() {
-  const meeting = {
-    title: "Latency Regression Sync",
-    with: "Sarah Kim (SRE)",
-    time: "15:00 - 15:30",
-    countdown: "in 12 mins",
-    location: "Google Meet",
-  };
+import { useEffect, useState } from "react";
 
-  const prepMaterials = [
-    { type: "Telemetry", label: "p99 Latency auth path (climbed to 840ms)", link: "#" },
-    { type: "Pull Request", label: "PR #247 — feature/payment-gateway", link: "#" },
-    { type: "Email", label: "Re: Latency regression? (Sarah Kim)", link: "#" },
-  ];
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+export function MeetingPrep() {
+  const [meeting, setMeeting] = useState<any>(null);
+  const [prepMaterials, setPrepMaterials] = useState<any[]>([]);
+
+  useEffect(() => {
+    const fetchNextMeeting = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/calendar/next-meeting`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.meeting) {
+            const m = data.meeting;
+            const startTime = new Date(m.start);
+            const endTime = new Date(m.end);
+            const timeStr = `${startTime.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })} - ${endTime.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`;
+            const now = new Date();
+            const diffMs = startTime.getTime() - now.getTime();
+            const diffMins = Math.floor(diffMs / 60000);
+            const countdown = diffMins <= 0 ? "Now" : diffMins < 60 ? `in ${diffMins}m` : `in ${Math.floor(diffMins / 60)}h`;
+
+            setMeeting({
+              title: m.title,
+              time: timeStr,
+              countdown,
+              location: m.is_flexible ? "Flexible" : "Calendar",
+            });
+            setPrepMaterials(data.prep_materials || []);
+          }
+        }
+      } catch {
+        // Backend unavailable
+      }
+    };
+    fetchNextMeeting();
+  }, []);
+
+  if (!meeting) {
+    return (
+      <div className="bg-surface/40 ring-1 ring-white/5 rounded-2xl p-5 h-[180px] flex items-center justify-center">
+        <p className="text-[11px] text-dim">No upcoming meetings</p>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-surface/40 ring-1 ring-white/5 rounded-2xl p-5 flex flex-col justify-between h-[180px] hover:ring-white/10 transition-shadow">
       <div className="space-y-2">
-        {/* Meeting Header */}
         <div className="flex justify-between items-start">
           <div className="space-y-0.5">
             <span className="text-[10px] font-mono text-dim uppercase tracking-wider">
@@ -25,36 +57,29 @@ export function MeetingPrep() {
             <h4 className="text-sm font-semibold text-white leading-tight">
               {meeting.title}
             </h4>
-            <p className="text-[11px] text-muted-foreground">
-              with {meeting.with}
-            </p>
           </div>
           <span className="text-[10px] font-mono text-critical bg-critical/5 ring-1 ring-critical/15 px-2 py-0.5 rounded-full uppercase tracking-wider font-medium">
             {meeting.countdown}
           </span>
         </div>
 
-        {/* Prep items list */}
         <div className="space-y-1.5 pt-1">
-          {prepMaterials.map((p, i) => (
+          {prepMaterials.map((p: any, i: number) => (
             <div key={i} className="flex items-center gap-2 text-[11px]">
               <span className="text-[9px] font-mono text-accent bg-accent/10 px-1 rounded shrink-0 uppercase tracking-wider">
                 {p.type}
               </span>
-              <p className="text-muted-foreground truncate hover:text-white cursor-pointer select-none">
-                {p.label}
-              </p>
+              <p className="text-muted-foreground truncate">{p.label}</p>
             </div>
           ))}
+          {prepMaterials.length === 0 && (
+            <p className="text-[11px] text-dim italic">No prep materials available</p>
+          )}
         </div>
       </div>
 
-      {/* Meet Button */}
       <div className="flex justify-between items-center border-t border-white/5 pt-2 mt-2">
         <span className="text-[10px] font-mono text-dim">{meeting.time} · {meeting.location}</span>
-        <button className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider cursor-pointer">
-          Join Meet ↗
-        </button>
       </div>
     </div>
   );

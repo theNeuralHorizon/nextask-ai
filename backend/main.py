@@ -1,5 +1,6 @@
 import os
 import html
+from datetime import datetime
 from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -135,16 +136,20 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 # Configure CORS to allow frontend communication
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+# Read CORS origins from env or use defaults for dev
+CORS_ORIGINS_ENV = os.getenv("CORS_ORIGINS", "")
+CORS_ORIGINS = (
+    CORS_ORIGINS_ENV.split(",")
+    if CORS_ORIGINS_ENV
+    else [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://vibe2ship-500419-e149a.web.app",  # Firebase Hosting with suffix
-        "https://vibe2ship-500419-e149a.firebaseapp.com",  # Firebase Hosting with suffix alt
-        "https://vibe2ship-500419.web.app",  # Firebase Hosting standard
-        "https://vibe2ship-500419.firebaseapp.com",  # Firebase Hosting standard alt
-    ],
+    ]
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -224,6 +229,44 @@ def get_config():
             "calendar_sync": not is_demo,
         },
     }
+
+
+# --------------------------------------------------------------------------- #
+# Calendar Events Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/calendar/events")
+def get_calendar_events():
+    return store.get_calendar_events()
+
+
+@app.get("/api/calendar/next-meeting")
+def get_next_meeting():
+    events = store.get_calendar_events()
+    now = datetime.now()
+    upcoming = [e for e in events if datetime.fromisoformat(e["start"]) > now]
+    if not upcoming:
+        return None
+    upcoming.sort(key=lambda e: e["start"])
+    next_meeting = upcoming[0]
+    # Generate prep materials based on meeting context
+    prep_materials = store.get_prep_materials(next_meeting["id"])
+    return {
+        "meeting": next_meeting,
+        "prep_materials": prep_materials,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Activity / Streak Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/activity")
+def get_activity():
+    return store.get_activity_log()
+
+
+@app.get("/api/streak")
+def get_streak():
+    return store.compute_streak()
 
 
 @app.post("/api/config/key")
@@ -397,7 +440,12 @@ async def chat_proxy(
     store.append_chat("user", chat_req.message)
 
     if not client:
-        response_text = "Hello! I am currently running in [Demo Mode] because no Gemini API key is configured in the backend .env file. Once configured, I will be able to access real-time reasoning, scheduling, and live voice interactions. How can I help you explore the mock interface today?"
+        task_context = _build_project_context()
+        response_text = (
+            f"I'm operating with local processing until a Gemini API key is configured. "
+            f"Here's what I can see: {task_context[:400]} "
+            f"How can I help you with your tasks and schedule?"
+        )
         store.append_chat("assistant", response_text)
         return {"response": response_text, "demo": True}
 
@@ -480,6 +528,7 @@ async def chat_proxy(
         )
         if is_fallback_case:
             user_input = chat_req.message.lower()
+            task_context = _build_project_context()
 
             if is_query_off_topic_local(chat_req.message):
                 fallback_text = (
@@ -492,34 +541,44 @@ async def chat_proxy(
                 or "calendar" in user_input
                 or "meeting" in user_input
             ):
+                pending_tasks = [t for t in store.get_all_tasks() if not t.get("completed")]
+                task_str = ", ".join([f"{t['title']} ({t.get('estimated_hours', 2)}h)" for t in pending_tasks[:3]])
                 fallback_text = (
-                    "📅 [Demo Mode Fallback] I noticed you're asking about scheduling. "
-                    "I can reschedule your 11 AM internal sync and block out 4 hours of focus time tomorrow to "
-                    "protect your 'Q3 Financial Analysis' task. Would you like me to execute this scheduling adjustment?"
+                    f"I can see your schedule. You have {len(pending_tasks)} pending tasks including {task_str}. "
+                    f"Would you like me to help reschedule meetings or block focus time?"
                 )
             elif (
                 "email" in user_input or "inbox" in user_input or "triage" in user_input
             ):
-                fallback_text = (
-                    "📧 [Demo Mode Fallback] I have triaged your simulated Gmail inbox. "
-                    "I found 5 key emails. The highest priority is a section for the Q3 Financial Report due from Sarah Chen by Thursday EOD. "
-                    "I have automatically created a high-risk task for this."
-                )
+                triage = store.get_triage_result()
+                if triage:
+                    fallback_text = (
+                        f"Inbox triage found {triage.get('emails_analyzed', 0)} emails "
+                        f"and {triage.get('action_items_found', 0)} action items. "
+                        f"Run a new triage to get the latest."
+                    )
+                else:
+                    fallback_text = (
+                        "I haven't run an inbox triage yet. Click 'AI Triage' in the inbox panel "
+                        "or I can run it for you now."
+                    )
             elif (
                 "brief" in user_input
                 or "summary" in user_input
                 or "today" in user_input
             ):
+                pending_tasks = [t for t in store.get_all_tasks() if not t.get("completed")]
+                alerts = store.get_all_alerts()
                 fallback_text = (
-                    "☀️ [Demo Mode Fallback] Here is your morning brief. "
-                    "You have 3 pending tasks, 1 critical risk, and 1 proactive alert. "
-                    "Your primary focus today should be completing the regional section for the Q3 Financial Report."
+                    f"Here's your status: {len(pending_tasks)} pending tasks, "
+                    f"{len(alerts)} active alerts. "
+                    f"Your project context: {task_context[:300]}"
                 )
             else:
                 fallback_text = (
-                    f"⚠️ [API Offline / Quota Fallback] I received your request: '{chat_req.message}'. "
-                    "The Gemini API is currently offline, rate-limited, or unreachable. "
-                    "I am standing by in offline mode to assist you with local tasks, calendar blocking, and email triage."
+                    f"I received your request. The Gemini API is currently offline — "
+                    f"I'm operating with local data. I can see {task_context[:200]} "
+                    f"How would you like me to help?"
                 )
 
             store.append_chat("assistant", fallback_text)
@@ -527,6 +586,173 @@ async def chat_proxy(
 
         # Clean up last user message if API failed, or log it
         raise HTTPException(status_code=500, detail=f"Gemini API Error: {str(e)}")
+
+
+# --------------------------------------------------------------------------- #
+# Gmail OAuth Endpoints
+# --------------------------------------------------------------------------- #
+import secrets
+
+
+@app.get("/api/gmail/auth-url")
+def get_gmail_auth_url():
+    """Return the Google OAuth URL for the frontend to redirect to."""
+    from gmail_service import create_auth_flow
+
+    state = secrets.token_urlsafe(32)
+    # Store state for CSRF protection
+    store.set_gmail_auth_state(state)
+    flow = create_auth_flow(state)
+    auth_url = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent",
+    )
+    return {"auth_url": auth_url[0]}
+
+
+@app.get("/api/gmail/callback")
+def gmail_callback(code: str = "", state: str = "", error: str = ""):
+    """OAuth callback endpoint — exchange code for tokens."""
+    from gmail_service import create_auth_flow, save_credentials_to_store
+
+    if error:
+        return {"status": "error", "detail": f"OAuth error: {error}"}
+
+    expected_state = store.get_gmail_auth_state()
+    if not state or state != expected_state:
+        return {"status": "error", "detail": "State mismatch. Possible CSRF."}
+
+    try:
+        flow = create_auth_flow(state)
+        flow.fetch_token(code=code)
+        creds = flow.credentials
+        save_credentials_to_store(store, creds)
+        store.set_gmail_auth_state(None)
+        # Redirect the user's browser back to the app
+        frontend_url = os.getenv(
+            "FRONTEND_URL",
+            "http://localhost:5173",
+        )
+        from fastapi.responses import RedirectResponse
+
+        return RedirectResponse(
+            url=f"{frontend_url}?gmail=connected",
+            status_code=303,
+        )
+    except Exception as e:
+        return {"status": "error", "detail": f"Token exchange failed: {str(e)}"}
+
+
+@app.get("/api/gmail/status")
+def get_gmail_status():
+    """Return Gmail authentication status."""
+    import gmail_service as gs
+
+    is_auth = store.is_gmail_authenticated()
+    creds = gs.get_valid_credentials(store) if is_auth else None
+    return {
+        "authenticated": is_auth and creds is not None,
+        "mode": "gmail" if (is_auth and creds) else "simulated",
+    }
+
+
+@app.post("/api/gmail/logout")
+def logout_gmail():
+    """Clear Gmail credentials and revert to simulated mode."""
+    store.clear_gmail_credentials()
+    store.set_gmail_auth_mode(False)
+    return {"status": "logged_out"}
+
+
+@app.get("/api/agents/inbox/emails")
+def get_inbox_emails():
+    """Return email list — real Gmail if authenticated, simulated fallback."""
+    import gmail_service as gs
+    from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage
+    from datetime import datetime as _dt
+
+    # Try real Gmail first
+    real_emails = gs.fetch_real_emails(store)
+    if real_emails:
+        mock_tasks = _mock_triage()
+        now = _dt.now()
+        result = []
+        for email in real_emails:
+            try:
+                received = _dt.fromisoformat(email["received"])
+                delta = now - received
+                total_secs = int(delta.total_seconds())
+                if total_secs < 60:
+                    time_str = "just now"
+                elif total_secs < 3600:
+                    time_str = f"{total_secs // 60}m ago"
+                elif delta.days == 0:
+                    time_str = f"{total_secs // 3600}h ago"
+                else:
+                    time_str = f"{delta.days}d ago"
+            except Exception:
+                time_str = "recently"
+
+            body = email.get("body", "")
+            quote = (body[:120] + "…") if len(body) > 120 else body
+
+            result.append(
+                {
+                    "id": email["id"],
+                    "from": email["from"],
+                    "subject": email["subject"],
+                    "quote": quote,
+                    "commitment": f"Review: {email['subject'][:50]}",
+                    "time": time_str,
+                    "read": email.get("read", False),
+                }
+            )
+        return result
+
+    # Fallback to simulated emails
+    mock_tasks = _mock_triage()
+    now = _dt.now()
+    result = []
+    for email in SIMULATED_EMAILS:
+        try:
+            received = _dt.fromisoformat(email["received"])
+            delta = now - received
+            total_secs = int(delta.total_seconds())
+            if total_secs < 3600:
+                time_str = f"{total_secs // 60}m ago"
+            elif delta.days == 0:
+                time_str = f"{total_secs // 3600}h ago"
+            else:
+                time_str = f"{delta.days}d ago"
+        except Exception:
+            time_str = "recently"
+
+        commitment = next(
+            (
+                t["title"]
+                for t in mock_tasks
+                if t.get("source_email", "") in email["subject"]
+                or email["subject"] in t.get("source_email", "")
+            ),
+            f"Follow up: {email['subject'][:50]}",
+        )
+
+        body = email.get("body", "")
+        quote = (body[:120] + "…") if len(body) > 120 else body
+
+        result.append(
+            {
+                "id": email["id"],
+                "from": email["from"],
+                "subject": email["subject"],
+                "quote": quote,
+                "commitment": commitment,
+                "time": time_str,
+                "read": email.get("read", False),
+            }
+        )
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -591,15 +817,23 @@ def get_inbox_emails():
 @app.post("/api/agents/triage")
 @limiter.limit("10/minute")
 def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
+    import gmail_service as gs
+
     try:
         store.update_agent_status("triage", "Running inbox analysis…", "running")
-        result = inbox_triage.triage_inbox(store, client)
+        store.append_activity("inbox", "AI Triage scanning emails for action items...")
+
+        # Try to get real emails from Gmail
+        real_emails = gs.fetch_real_emails(store)
+        result = inbox_triage.triage_inbox(store, client, real_emails=real_emails)
         store.set_triage_result(result)
+        source = result.get("source", "simulated")
         store.update_agent_status(
             "triage",
-            f"Analyzed {result.get('emails_analyzed', 0)} emails, found {result.get('action_items_found', 0)} action items",
+            f"Analyzed {result.get('emails_analyzed', 0)} emails ({source}), found {result.get('action_items_found', 0)} action items",
             "idle",
         )
+        store.append_activity("inbox", f"Inbox triage complete ({source}) · {result.get('action_items_found', 0)} action items")
         return result
     except Exception as e:
         store.update_agent_status("triage", f"Error: {str(e)[:80]}", "error")
@@ -616,6 +850,7 @@ def get_morning_brief():
 def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
     try:
         store.update_agent_status("brief", "Generating morning brief…", "running")
+        store.append_activity("brief", "Morning Brief agent compiling daily agenda...")
         result = morning_brief.generate_morning_brief(store, client)
         store.set_morning_brief(result)
         mode = result.get("mode", "demo")
@@ -624,6 +859,7 @@ def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
             f"Brief generated ({mode}) for {result.get('date', 'today')}",
             "idle",
         )
+        store.append_activity("brief", f"Brief composed from {result.get('metrics', {}).get('total_tasks', 0)} signals")
         return result
     except Exception as e:
         store.update_agent_status("brief", f"Error: {str(e)[:80]}", "error")

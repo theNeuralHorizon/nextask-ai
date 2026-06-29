@@ -24,32 +24,84 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
   const [created, setCreated] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [gmailAuth, setGmailAuth] = useState<{ authenticated: boolean; mode: string } | null>(null);
 
-  // Fetch real emails from backend on mount
+  // Fetch Gmail auth status
   useEffect(() => {
-    const fetchEmails = async () => {
+    const fetchGmailStatus = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
-        const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
+        const res = await fetch(`${API_BASE}/api/gmail/status`);
         if (res.ok) {
-          const data: InboxItem[] = await res.json();
-          setItems(data);
-        } else {
-          setError("Failed to load inbox. Backend may be unavailable.");
+          const data = await res.json();
+          setGmailAuth(data);
         }
       } catch {
-        setError("Cannot connect to backend. Check that the server is running.");
-      } finally {
-        setIsLoading(false);
+        // Backend unavailable
       }
     };
+    fetchGmailStatus();
+  }, []);
 
+  // Check URL param for gmail=connected after OAuth callback redirect
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("gmail") === "connected") {
+      setGmailAuth({ authenticated: true, mode: "gmail" });
+      // Clean URL
+      window.history.replaceState({}, "", window.location.pathname);
+      // Refresh emails
+      fetchEmails();
+    }
+  }, []);
+
+  const fetchEmails = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
+      if (res.ok) {
+        const data: InboxItem[] = await res.json();
+        setItems(data);
+      } else {
+        setError("Failed to load inbox.");
+      }
+    } catch {
+      setError("Cannot connect to backend.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchEmails();
   }, []);
 
+  const handleConnectGmail = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/gmail/auth-url`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.auth_url) {
+          window.location.href = data.auth_url;
+        }
+      }
+    } catch {
+      setError("Failed to start Gmail auth.");
+    }
+  };
+
+  const handleDisconnectGmail = async () => {
+    try {
+      await fetch(`${API_BASE}/api/gmail/logout`, { method: "POST" });
+      setGmailAuth({ authenticated: false, mode: "simulated" });
+      setItems([]);
+      fetchEmails();
+    } catch {
+      setError("Failed to disconnect.");
+    }
+  };
+
   const handleCreateTask = async (item: InboxItem) => {
-    // Determine priority based on email content
     let priority: "critical" | "high" | "medium" | "low" = "medium";
     const titleLower = item.commitment.toLowerCase();
     if (titleLower.includes("urg") || titleLower.includes("critical") || titleLower.includes("eod") || titleLower.includes("q3")) {
@@ -58,7 +110,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
       priority = "high";
     }
 
-    // Determine estimated hours based on commitment type
     let hours = 1.5;
     if (titleLower.includes("report") || titleLower.includes("analysis") || titleLower.includes("migration")) {
       hours = 3.5;
@@ -68,7 +119,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
       hours = 0.5;
     }
 
-    // Optimistic UI: mark as created
     setCreated((s) => new Set(s).add(item.id));
 
     try {
@@ -79,7 +129,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         priority
       );
 
-      // Remove card after brief success animation
       setTimeout(() => {
         setItems((prev) => prev.filter((x) => x.id !== item.id));
         setCreated((s) => {
@@ -104,40 +153,30 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
 
   const handleTriageAgentClick = async () => {
     await onRunTriageAgent();
-    // After AI triage, tasks are created server-side — clear the queue
     setItems([]);
   };
 
   const handleRefresh = async () => {
-    setIsLoading(true);
-    setError(null);
+    // Re-check auth status too
     try {
-      const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
-      if (res.ok) {
-        const data: InboxItem[] = await res.json();
-        setItems(data);
-      }
-    } catch {
-      setError("Refresh failed.");
-    } finally {
-      setIsLoading(false);
-    }
+      const authRes = await fetch(`${API_BASE}/api/gmail/status`);
+      if (authRes.ok) setGmailAuth(await authRes.json());
+    } catch { /* ignore */ }
+    fetchEmails();
   };
 
   return (
     <aside className="w-96 shrink-0 border-l border-white/5 flex flex-col p-6 gap-6 bg-background/40 overflow-y-auto" aria-label="Inbox triage">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
           <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em]">
-            Gmail Inbox
+            {gmailAuth?.authenticated ? "Gmail Inbox" : "Simulated Inbox"}
           </h3>
           <p className="text-[9px] text-dim font-mono">
-            {isLoading ? "Scanning…" : `${items.length} action item${items.length !== 1 ? "s" : ""} detected`}
+            {isLoading ? "Scanning…" : `${items.length} item${items.length !== 1 ? "s" : ""} detected`}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {/* Refresh Button */}
           <button
             onClick={handleRefresh}
             disabled={isLoading}
@@ -150,7 +189,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
             </svg>
           </button>
 
-          {/* Run AI Triage */}
           <button
             disabled={isTriaging || items.length === 0}
             onClick={handleTriageAgentClick}
@@ -162,18 +200,37 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         </div>
       </div>
 
-      {/* Gmail indicator */}
-      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/[0.02] border border-white/5">
+      {/* Gmail Auth Status */}
+      <div className={cn(
+        "flex items-center gap-2 px-3 py-2 rounded-lg border",
+        gmailAuth?.authenticated
+          ? "bg-success/[0.03] border-success/20"
+          : "bg-white/[0.02] border-white/5"
+      )}>
         <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
           <path d="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Z" fill="rgba(234,67,53,0.15)" stroke="rgba(234,67,53,0.4)" strokeWidth="1.5"/>
           <path d="m2 6 10 7 10-7" stroke="rgba(234,67,53,0.6)" strokeWidth="1.5" strokeLinecap="round"/>
         </svg>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-[10px] text-muted-foreground font-mono truncate">
-            Connected · Inbox monitored in real-time
+            {gmailAuth?.authenticated ? "Connected · Real Gmail" : "Demo mode · Simulated emails"}
           </p>
         </div>
-        <span className="size-1.5 rounded-full bg-success animate-pulse shrink-0" />
+        {gmailAuth?.authenticated ? (
+          <button
+            onClick={handleDisconnectGmail}
+            className="text-[9px] font-mono text-critical hover:underline shrink-0 cursor-pointer"
+          >
+            Disconnect
+          </button>
+        ) : (
+          <button
+            onClick={handleConnectGmail}
+            className="text-[9px] font-mono text-accent hover:underline shrink-0 cursor-pointer"
+          >
+            Connect
+          </button>
+        )}
       </div>
 
       {/* Email list */}
@@ -193,10 +250,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         {error && !isLoading && (
           <div className="p-4 rounded-xl border border-critical/20 bg-critical/5 text-center space-y-2">
             <p className="text-xs text-critical">⚠️ {error}</p>
-            <button
-              onClick={handleRefresh}
-              className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider cursor-pointer"
-            >
+            <button onClick={handleRefresh} className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider cursor-pointer">
               Retry Connection
             </button>
           </div>
@@ -241,7 +295,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
                   <svg className="size-3" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.5 6.5a.75.75 0 0 1-1.06 0L2.97 8.53a.75.75 0 1 1 1.06-1.06l2.72 2.72 5.97-5.97a.75.75 0 0 1 1.06 0Z"/>
                   </svg>
-                  Task Created ✓
+                  Task Created
                 </div>
               ) : (
                 <div className="flex gap-2">
@@ -269,23 +323,18 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         {!isLoading && !error && items.length === 0 && (
           <div className="p-8 rounded-xl border border-dashed border-white/10 text-center space-y-2">
             <p className="text-xs text-dim">Inbox clear. No action items detected.</p>
-            <button
-              onClick={handleRefresh}
-              className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider block mx-auto cursor-pointer"
-            >
+            <button onClick={handleRefresh} className="text-[10px] font-mono text-accent hover:underline uppercase tracking-wider block mx-auto cursor-pointer">
               Scan Gmail Again
             </button>
           </div>
         )}
       </div>
 
-      {/* Footer hint */}
       <div className="mt-auto p-3 rounded-lg border border-dashed border-white/10">
         <p className="text-[11px] text-dim leading-relaxed">
-          Voice ready. Try:{" "}
-          <span className="text-muted-foreground italic">
-            "Hey NexTask, mark the Q3 report as my top priority."
-          </span>
+          {gmailAuth?.authenticated
+            ? "Connected to your Gmail. Tap AI Triage to scan."
+            : "Connect Gmail to read real inbox, or use simulated demo data."}
         </p>
       </div>
     </aside>

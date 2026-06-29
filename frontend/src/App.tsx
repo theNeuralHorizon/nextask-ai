@@ -196,13 +196,15 @@ export default function App() {
   const handleAddTask = async (title: string, description: string, hours: number, priority: Priority) => {
     setIsThinking(true);
     try {
+      // Compute a reasonable deadline label based on hours
+      const deadlineLabel = hours <= 1 ? "Today, 6:00 PM" : hours <= 3 ? "Tomorrow, 2:00 PM" : "In 3 days, 5:00 PM";
       const res = await fetch(`${API_BASE}/api/tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
           description,
-          deadline_label: "Tomorrow, 5:00 PM",
+          deadline_label: deadlineLabel,
           estimated_hours: hours,
           priority,
         }),

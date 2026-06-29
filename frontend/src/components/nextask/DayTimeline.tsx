@@ -1,25 +1,31 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
 type Block = {
   id: string;
   label: string;
-  start: number; // hours 0-24
+  start: number;
   end: number;
   tone: "accent" | "warn" | "critical" | "dim" | "success";
 };
 
-const BLOCKS: Block[] = [
-  { id: "b1", label: "Morning Standup", start: 9, end: 9.5, tone: "dim" },
-  { id: "b2", label: "Deep Work · Patch", start: 9.75, end: 11.5, tone: "accent" },
-  { id: "b3", label: "Tech Debt Review", start: 13.5, end: 15.5, tone: "critical" },
-  { id: "b4", label: "Design Hand-off", start: 16, end: 17, tone: "warn" },
-  { id: "b5", label: "1:1 Marco", start: 17.25, end: 17.75, tone: "success" },
-];
-
 const START = 8;
 const END = 19;
 const SPAN = END - START;
+
+const TONE_MAP: Record<string, Block["tone"]> = {
+  standup: "dim",
+  sync: "dim",
+  review: "critical",
+  client: "warn",
+  presentation: "warn",
+  "deep work": "accent",
+  marketing: "warn",
+  "1:1": "success",
+  default: "accent",
+};
 
 const TONE_BG: Record<Block["tone"], string> = {
   accent: "bg-accent/30 ring-accent/40",
@@ -30,7 +36,33 @@ const TONE_BG: Record<Block["tone"], string> = {
 };
 
 export function DayTimeline() {
+  const [blocks, setBlocks] = useState<Block[]>([]);
   const [nowPct, setNowPct] = useState(0);
+
+  useEffect(() => {
+    const fetchEvents = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/calendar/events`);
+        if (res.ok) {
+          const events = await res.json();
+          const mapped: Block[] = events.map((e: any) => {
+            const startH = new Date(e.start).getHours() + new Date(e.start).getMinutes() / 60;
+            const endH = new Date(e.end).getHours() + new Date(e.end).getMinutes() / 60;
+            const titleLower = e.title.toLowerCase();
+            let tone: Block["tone"] = "accent";
+            for (const [key, t] of Object.entries(TONE_MAP)) {
+              if (titleLower.includes(key)) { tone = t; break; }
+            }
+            return { id: e.id, label: e.title, start: startH, end: endH, tone };
+          });
+          setBlocks(mapped);
+        }
+      } catch {
+        // Backend unavailable
+      }
+    };
+    fetchEvents();
+  }, []);
 
   useEffect(() => {
     const calc = () => {
@@ -52,11 +84,10 @@ export function DayTimeline() {
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
           Day Timeline · 08:00 → 19:00
         </h2>
-        <span className="text-[10px] font-mono text-dim">5 blocks scheduled · 1 risk window</span>
+        <span className="text-[10px] font-mono text-dim">{blocks.length} blocks scheduled</span>
       </div>
 
       <div className="relative bg-surface/40 ring-1 ring-white/5 rounded-xl p-4 pt-8">
-        {/* Hour ticks */}
         <div className="absolute inset-x-4 top-2 flex justify-between text-[9px] font-mono text-dim uppercase">
           {hours.map((h) => (
             <span key={h} style={{ width: 1 }}>
@@ -66,7 +97,6 @@ export function DayTimeline() {
         </div>
 
         <div className="relative h-12 bg-background/60 rounded-md ring-1 ring-white/5 overflow-hidden">
-          {/* Hour grid */}
           {hours.slice(1, -1).map((_, i) => (
             <div
               key={i}
@@ -75,8 +105,7 @@ export function DayTimeline() {
             />
           ))}
 
-          {/* Blocks */}
-          {BLOCKS.map((b) => {
+          {blocks.map((b) => {
             const left = ((b.start - START) / SPAN) * 100;
             const width = ((b.end - b.start) / SPAN) * 100;
             return (
@@ -94,7 +123,6 @@ export function DayTimeline() {
             );
           })}
 
-          {/* Now indicator */}
           <div
             className="absolute top-0 bottom-0 w-px bg-accent shadow-[0_0_8px_var(--accent)] z-10"
             style={{ left: `${nowPct}%` }}

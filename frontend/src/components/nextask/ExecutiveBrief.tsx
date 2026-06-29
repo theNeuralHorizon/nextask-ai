@@ -59,7 +59,7 @@ export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: Executive
       </div>
 
       <h1 className="text-3xl font-medium tracking-tight text-balance leading-[1.15] max-w-[28ch]">
-        Good afternoon. You have two critical windows before EOD.
+        {briefText ? briefText.slice(0, 80) + (briefText.length > 80 ? "..." : "") : "Your NexTask Dashboard"}
       </h1>
 
       <div className="max-w-[64ch] text-pretty text-muted-foreground leading-relaxed text-[15px] min-h-[4.5rem]">

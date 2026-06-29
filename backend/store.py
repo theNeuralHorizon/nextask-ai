@@ -118,6 +118,19 @@ _chat_history: List[Dict] = []
 _last_morning_brief: Dict | None = None
 _last_triage_result: Dict | None = None
 
+# Gmail OAuth CSRF state
+_gmail_auth_state: str | None = None
+
+# Gmail OAuth Credentials Store
+_gmail_credentials: Dict = {
+    "access_token": None,
+    "refresh_token": None,
+    "expires_at": None,
+}
+
+# Gmail auth mode tracking (True = real Gmail, False = simulated/demo)
+_gmail_authenticated: bool = False
+
 # Agent Status Tracker
 _agent_status: Dict[str, Dict] = {
     "sentinel": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
@@ -125,6 +138,31 @@ _agent_status: Dict[str, Dict] = {
     "brief": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
     "voice": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
 }
+
+# Activity log for real-time agent activity stream
+_activity_log: List[Dict] = [
+    {
+        "id": "act-1",
+        "timestamp": (datetime.now() - timedelta(seconds=30)).isoformat(),
+        "icon": "agent",
+        "text": "Sentinel checking deadlines and calendar availability...",
+    },
+    {
+        "id": "act-2",
+        "timestamp": (datetime.now() - timedelta(seconds=90)).isoformat(),
+        "icon": "sync",
+        "text": "Calendar reconciled · 3 events indexed",
+    },
+    {
+        "id": "act-3",
+        "timestamp": (datetime.now() - timedelta(seconds=180)).isoformat(),
+        "icon": "inbox",
+        "text": "Inbox scan complete · 0 new action items",
+    },
+]
+
+# Meeting prep materials keyed by calendar event id
+_prep_materials: Dict[str, List[Dict]] = {}
 
 
 # --------------------------------------------------------------------------- #
@@ -258,6 +296,49 @@ def set_triage_result(result: Dict):
     _last_triage_result = result
 
 
+def get_gmail_credentials() -> Dict:
+    return _gmail_credentials
+
+
+def set_gmail_credentials(access_token: str | None, refresh_token: str | None, expires_in: int | None):
+    global _gmail_credentials
+    expires_at_ts = None
+    if expires_in:
+        expires_at_ts = (datetime.now() + timedelta(seconds=expires_in)).isoformat()
+    _gmail_credentials["access_token"] = access_token
+    if refresh_token:
+        _gmail_credentials["refresh_token"] = refresh_token
+    if expires_at_ts:
+        _gmail_credentials["expires_at"] = expires_at_ts
+
+
+def clear_gmail_credentials():
+    global _gmail_credentials
+    _gmail_credentials = {
+        "access_token": None,
+        "refresh_token": None,
+        "expires_at": None,
+    }
+
+
+def set_gmail_auth_mode(authenticated: bool):
+    global _gmail_authenticated
+    _gmail_authenticated = authenticated
+
+
+def is_gmail_authenticated() -> bool:
+    return _gmail_authenticated
+
+
+def set_gmail_auth_state(state: str | None):
+    global _gmail_auth_state
+    _gmail_auth_state = state
+
+
+def get_gmail_auth_state() -> str | None:
+    return _gmail_auth_state
+
+
 def update_agent_status(agent: str, last_result: str = "", status: str = "active"):
     """Update the running status of a named background agent."""
     if agent in _agent_status:
@@ -265,6 +346,80 @@ def update_agent_status(agent: str, last_result: str = "", status: str = "active
         _agent_status[agent]["last_run"] = datetime.now().isoformat()
         if last_result:
             _agent_status[agent]["last_result"] = last_result
+
+
+def get_prep_materials(event_id: str) -> List[Dict]:
+    materials = _prep_materials.get(event_id)
+    if materials:
+        return materials
+    # Auto-generate prep materials from calendar event context
+    event = None
+    for e in _calendar_events:
+        if e["id"] == event_id:
+            event = e
+            break
+    if not event:
+        return []
+    title_lower = event.get("title", "").lower()
+    materials = []
+    if "standup" in title_lower or "sync" in title_lower:
+        materials = [
+            {"type": "Action Items", "label": "Review yesterday's action items and blockers"},
+            {"type": "PR", "label": "PR #247 — feature/payment-gateway needs review"},
+        ]
+    elif "client" in title_lower or "presentation" in title_lower:
+        materials = [
+            {"type": "Slide Deck", "label": "Q3 Financial Analysis deck (draft)"},
+            {"type": "Context", "label": "Client email chain from this morning"},
+        ]
+    elif "review" in title_lower:
+        materials = [
+            {"type": "Telemetry", "label": "p99 latency auth path — check latest metrics"},
+            {"type": "PR", "label": "PR #247 — feature/payment-gateway"},
+        ]
+    elif "marketing" in title_lower:
+        materials = [
+            {"type": "Brief", "label": "Campaign performance summary"},
+            {"type": "Agenda", "label": "Q3 content calendar review"},
+        ]
+    else:
+        materials = [
+            {"type": "Summary", "label": f"Prepare notes for {event['title']}"},
+        ]
+    _prep_materials[event_id] = materials
+    return materials
+
+
+def append_activity(icon: str, text: str):
+    entry = {
+        "id": f"act-{uuid.uuid4().hex[:8]}",
+        "timestamp": datetime.now().isoformat(),
+        "icon": icon,
+        "text": text,
+    }
+    _activity_log.insert(0, entry)
+    _activity_log[:] = _activity_log[:50]
+
+
+def get_activity_log() -> List[Dict]:
+    return _activity_log
+
+
+def compute_streak() -> dict:
+    goals = get_all_goals()
+    max_streak = max((g.get("streak_days", 0) for g in goals), default=0)
+    category = "focus"
+    for g in goals:
+        if g.get("streak_days", 0) == max_streak:
+            title_lower = g.get("title", "").lower()
+            if "focus" in title_lower or "habit" in title_lower:
+                category = "focus"
+            elif "python" in title_lower or "learn" in title_lower:
+                category = "learning"
+            elif "thesis" in title_lower or "project" in title_lower:
+                category = "project"
+            break
+    return {"streak_days": max_streak, "category": category}
 
 
 def get_agent_status() -> Dict:

@@ -51,27 +51,28 @@ SIMULATED_EMAILS = [
 ]
 
 
-def triage_inbox(store, gemini_client=None) -> dict:
+def triage_inbox(store, gemini_client=None, real_emails: list | None = None) -> dict:
     """
-    Analyse the simulated inbox with Gemini structured output.
-    Returns triage results and auto-creates high-priority tasks.
+    Analyse inbox with Gemini structured output.
+    Falls back to simulated emails when real ones are unavailable.
 
     Args:
         store: The application data store
         gemini_client: Optional Gemini client (uses mock if None)
+        real_emails: Optional list of real emails from Gmail API
 
     Returns:
         dict: Triage summary with extracted commitments and created tasks
     """
+    emails = real_emails if real_emails else SIMULATED_EMAILS
     extracted_tasks = []
 
     if gemini_client:
-        # Use Gemini to intelligently extract commitments from emails
         try:
             email_summaries = "\n\n".join(
                 [
                     f"Email {i + 1} from {e['from']}:\nSubject: {e['subject']}\nBody: {e['body']}"
-                    for i, e in enumerate(SIMULATED_EMAILS)
+                    for i, e in enumerate(emails)
                 ]
             )
 
@@ -91,7 +92,7 @@ EMAILS:
             from google.genai import types
 
             response = gemini_client.models.generate_content(
-                model="gemini-2.5-flash",  # Use Flash for speed in background tasks
+                model="gemini-2.5-flash",
                 contents=[
                     types.Content(
                         role="user", parts=[types.Part.from_text(text=prompt)]
@@ -102,7 +103,6 @@ EMAILS:
             import json
 
             raw = response.text.strip()
-            # Strip markdown code fences if present
             if raw.startswith("```"):
                 raw = raw.split("```")[1]
                 if raw.startswith("json"):
@@ -114,10 +114,8 @@ EMAILS:
             print(f"Gemini triage error, falling back to mock: {e}")
             extracted_tasks = _mock_triage()
     else:
-        # Deterministic mock extraction for demo mode / tests
         extracted_tasks = _mock_triage()
 
-    # Create tasks in the store for each extracted commitment
     created_task_ids = []
     for task_data in extracted_tasks:
         new_task = store.create_task(
@@ -129,28 +127,28 @@ EMAILS:
         )
         created_task_ids.append(new_task["id"])
 
-    # Add a chat notification
     store.append_chat(
         "assistant",
-        f"📧 Inbox Triage Complete: Analyzed {len(SIMULATED_EMAILS)} emails. "
-        f"Extracted {len(extracted_tasks)} action items and created tasks automatically. "
-        f"Highest priority: Q3 Financial Report section due Thursday.",
+        f"📧 Inbox Triage Complete: Analyzed {len(emails)} emails. "
+        f"Extracted {len(extracted_tasks)} action items and created tasks automatically.",
     )
 
+    source = "gmail" if real_emails else "simulated"
     return {
-        "emails_analyzed": len(SIMULATED_EMAILS),
+        "emails_analyzed": len(emails),
         "action_items_found": len(extracted_tasks),
         "tasks_created": created_task_ids,
         "triage_mode": "gemini" if gemini_client else "mock",
+        "source": source,
         "summary": [
             {
-                "email": e["subject"],
-                "from": e["from"],
+                "email": e.get("subject", "(no subject)"),
+                "from": e.get("from", "unknown"),
                 "requires_action": any(
-                    t.get("source_email", "") in e["subject"] for t in extracted_tasks
+                    t.get("source_email", "") in e.get("subject", "") for t in extracted_tasks
                 ),
             }
-            for e in SIMULATED_EMAILS
+            for e in emails
         ],
     }
 

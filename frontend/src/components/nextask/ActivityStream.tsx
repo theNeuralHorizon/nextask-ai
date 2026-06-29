@@ -1,33 +1,61 @@
 import { useEffect, useState } from "react";
 
-type Event = { id: string; t: string; icon: string; tone: string; text: string };
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
-const SEED: Event[] = [
-  { id: "e1", t: "12:42", icon: "◆", tone: "text-accent", text: "Agent rescheduled 'Marketing sync' → 16:30" },
-  { id: "e2", t: "12:38", icon: "▲", tone: "text-warn", text: "Conflict detected: Q3 Budget vs Eng Sync" },
-  { id: "e3", t: "12:31", icon: "●", tone: "text-success", text: "Inbox triaged · 4 commitments extracted" },
-  { id: "e4", t: "12:24", icon: "◆", tone: "text-accent", text: "Brief composed from 14 signals" },
-  { id: "e5", t: "12:11", icon: "✦", tone: "text-dim", text: "Calendar reconciled · 3 holds applied" },
-];
+type Event = { id: string; timestamp: string; icon: string; text: string };
 
-const FEED: Omit<Event, "id" | "t">[] = [
-  { icon: "◆", tone: "text-accent", text: "Slack thread #incidents summarized" },
-  { icon: "●", tone: "text-success", text: "Pull request #482 auto-linked to task t1" },
-  { icon: "▲", tone: "text-warn", text: "Risk score raised: ship-date drift +3h" },
-  { icon: "✦", tone: "text-dim", text: "Vector store synced · 122 new docs" },
-];
+const ICON_MAP: Record<string, string> = {
+  agent: "◆",
+  sync: "✦",
+  inbox: "●",
+  sentinel: "▲",
+  brief: "◆",
+  voice: "●",
+  default: "●",
+};
+
+const TONE_MAP: Record<string, string> = {
+  agent: "text-accent",
+  sync: "text-dim",
+  inbox: "text-success",
+  sentinel: "text-warn",
+  brief: "text-accent",
+  voice: "text-accent",
+  default: "text-dim",
+};
+
+function formatTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const diffSec = Math.floor((now.getTime() - d.getTime()) / 1000);
+    if (diffSec < 60) return "just now";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+  } catch {
+    return "";
+  }
+}
 
 export function ActivityStream() {
-  const [events, setEvents] = useState<Event[]>(SEED);
+  const [events, setEvents] = useState<Event[]>([]);
+
+  const fetchActivity = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/activity`);
+      if (res.ok) {
+        const data = await res.json();
+        setEvents(data);
+      }
+    } catch {
+      // Backend unavailable
+    }
+  };
 
   useEffect(() => {
-    const t = setInterval(() => {
-      const pick = FEED[Math.floor(Math.random() * FEED.length)];
-      const d = new Date();
-      const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-      setEvents((es) => [{ id: `e-${Date.now()}`, t: time, ...pick }, ...es].slice(0, 8));
-    }, 7000);
-    return () => clearInterval(t);
+    fetchActivity();
+    const interval = setInterval(fetchActivity, 10000);
+    return () => clearInterval(interval);
   }, []);
 
   return (
@@ -48,11 +76,14 @@ export function ActivityStream() {
             className="flex items-baseline gap-3 text-[11px] anim-slide-in-left"
             style={{ animationDelay: `${Math.min(i, 4) * 30}ms` }}
           >
-            <span className="text-dim shrink-0 w-12">{e.t}</span>
-            <span className={`${e.tone} shrink-0`}>{e.icon}</span>
+            <span className="text-dim shrink-0 w-12">{formatTime(e.timestamp)}</span>
+            <span className={`${TONE_MAP[e.icon] || TONE_MAP.default} shrink-0`}>{ICON_MAP[e.icon] || ICON_MAP.default}</span>
             <span className="text-muted-foreground truncate">{e.text}</span>
           </li>
         ))}
+        {events.length === 0 && (
+          <li className="text-[11px] text-dim italic">No recent activity</li>
+        )}
       </ol>
     </section>
   );
