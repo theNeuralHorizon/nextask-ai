@@ -17,6 +17,106 @@ def sanitize_input(text: str) -> str:
     return html.escape(text.strip())
 
 
+def is_query_off_topic_local(message: str) -> bool:
+    """Perform a local keyword and pattern check to determine if a query is off-topic."""
+    msg = message.lower().strip()
+
+    # On-topic keywords that override off-topic detection
+    on_topic_keywords = {
+        "task",
+        "goal",
+        "calendar",
+        "schedule",
+        "meeting",
+        "email",
+        "inbox",
+        "triage",
+        "brief",
+        "alert",
+        "productivity",
+        "sarah",
+        "chen",
+        "alex",
+        "kumar",
+        "workday",
+        "confluence",
+        "slack",
+        "github",
+        "pr",
+        "sla",
+        "financial analysis",
+        "slide deck",
+        "presentation",
+        "sync",
+        "thesis",
+        "python",
+        "schedule",
+        "reschedule",
+        "focus block",
+    }
+    has_on_topic = any(k in msg for k in on_topic_keywords)
+
+    # Off-topic keywords/patterns
+    off_topic_keywords = {
+        "joke",
+        "riddle",
+        "poem",
+        "poetry",
+        "song",
+        "story",
+        "president",
+        "prime minister",
+        "capital of",
+        "world cup",
+        "olympics",
+        "binary search",
+        "bubble sort",
+        "quick sort",
+        "fibonacci",
+        "factorial",
+        "rust",
+        "java",
+        "c++",
+        "c#",
+        "html",
+        "css",
+        "sql",
+        "write a script",
+        "write a code",
+        "weather",
+        "meaning of life",
+        "siri",
+        "alexa",
+        "cortana",
+        "chatgpt",
+    }
+    has_off_topic = any(k in msg for k in off_topic_keywords)
+
+    gk_patterns = [
+        "who is",
+        "who was",
+        "where is",
+        "where was",
+        "how far",
+        "how tall",
+        "what is the height",
+        "what is the capital",
+        "who won",
+        "how to build",
+        "how to write",
+        "how to program",
+        "tell me about",
+        "what is the difference between",
+    ]
+    has_gk = any(p in msg for p in gk_patterns)
+
+    # If it contains off-topic keywords or general-knowledge patterns, and doesn't clearly contain on-topic keywords, mark it off-topic
+    if (has_off_topic or has_gk) and not has_on_topic:
+        return True
+
+    return False
+
+
 from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
 from slowapi.util import get_remote_address  # noqa: E402
 from slowapi.errors import RateLimitExceeded  # noqa: E402
@@ -381,7 +481,13 @@ async def chat_proxy(
         if is_fallback_case:
             user_input = chat_req.message.lower()
 
-            if (
+            if is_query_off_topic_local(chat_req.message):
+                fallback_text = (
+                    "I am your Chief of Staff and NexTask productivity companion. "
+                    "I can only assist you with project tasks, goals, calendar events, emails, and dashboard productivity. "
+                    "Let's focus on your pending tasks."
+                )
+            elif (
                 "schedule" in user_input
                 or "calendar" in user_input
                 or "meeting" in user_input

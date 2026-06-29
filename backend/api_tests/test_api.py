@@ -405,3 +405,49 @@ def test_chat_project_context_injected():
     finally:
         app.dependency_overrides.clear()
         main._user_api_key = old_key
+
+
+def test_local_fallback_off_topic_decline():
+    """
+    Verify that if the Gemini client call raises an exception (e.g., rate limit / quota),
+    the local fallback code in main.py correctly intercepts off-topic queries
+    and refuses them, rather than returning the general offline message.
+    """
+    from unittest.mock import MagicMock
+    import store
+    import main
+    from main import app, get_gemini_client
+
+    store._chat_history.clear()
+
+    mock_client = MagicMock()
+    # Force generate_content to raise an API offline exception
+    mock_client.models.generate_content.side_effect = Exception(
+        "429 Resource exhausted (quota limit exceeded)"
+    )
+
+    app.dependency_overrides[get_gemini_client] = lambda: mock_client
+    old_key = main._user_api_key
+    main._user_api_key = "AIzaSyTestKey12345"
+
+    try:
+        # Send an off-topic message under simulated offline state
+        response = client.post("/api/chat", json={"message": "tell me a joke"})
+        assert response.status_code == 200
+        data = response.json()
+        assert "Chief of Staff" in data["response"]
+        assert "only assist" in data["response"]
+
+        # Send an on-topic message under simulated offline state (should get scheduling fallback)
+        response_on_topic = client.post(
+            "/api/chat", json={"message": "please schedule focus block"}
+        )
+        assert response_on_topic.status_code == 200
+        data_on_topic = response_on_topic.json()
+        assert (
+            "reschedule" in data_on_topic["response"]
+            or "focus time" in data_on_topic["response"]
+        )
+    finally:
+        app.dependency_overrides.clear()
+        main._user_api_key = old_key
