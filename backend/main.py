@@ -294,7 +294,7 @@ def set_api_key(req: KeyRequest):
 # --------------------------------------------------------------------------- #
 @app.get("/api/tasks")
 def get_tasks():
-    return store.get_all_tasks()
+    return [t for t in store.get_all_tasks() if not t.get("completed")]
 
 
 @app.post("/api/tasks")
@@ -742,18 +742,18 @@ def get_gmail_auth_url():
 
     state_token = secrets.token_urlsafe(16)
     flow = create_auth_flow(state_token)
-    
+
     # Trigger authorization url generation to assign a code_verifier
     flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent",
     )
-    
+
     verifier = getattr(flow, "code_verifier", "")
     # Package verifier with state to persist across stateless server instances
     combined_state = f"{state_token}:{verifier}"
-    
+
     # Recreate auth flow with the packaged state
     flow = create_auth_flow(combined_state)
     auth_url = flow.authorization_url(
@@ -761,7 +761,7 @@ def get_gmail_auth_url():
         include_granted_scopes="true",
         prompt="consent",
     )
-    
+
     store.set_gmail_auth_state(combined_state)
     store.set_gmail_code_verifier(verifier)
     return {"auth_url": auth_url[0]}
@@ -790,14 +790,14 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
             local_verifier = store.get_gmail_code_verifier()
             if local_verifier:
                 flow.code_verifier = local_verifier
-                
+
         flow.fetch_token(code=code)
         creds = flow.credentials
         save_credentials_to_store(store, creds)
-        
+
         store.set_gmail_auth_state(None)
         store.set_gmail_code_verifier(None)
-        
+
         # Redirect the user's browser back to the app
         frontend_url = os.getenv(
             "FRONTEND_URL",
