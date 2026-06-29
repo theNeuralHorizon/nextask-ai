@@ -47,11 +47,8 @@ export function DayTimeline() {
 
   useEffect(() => {
     const calcWindow = () => {
-      const currentHour = new Date().getHours();
-      // Center a 10-hour window around the current hour, bound between 0 and 24
-      const start = Math.max(0, Math.min(14, currentHour - 3));
-      const end = Math.min(24, start + 10);
-      setTimelineWindow({ start, end });
+      // Set static work-hours window (8 AM to 12 PM) so all suggested focus blocks are visible
+      setTimelineWindow({ start: 8, end: 24 });
     };
     calcWindow();
     const t = setInterval(calcWindow, 60_000);

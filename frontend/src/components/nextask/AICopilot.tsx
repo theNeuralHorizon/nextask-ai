@@ -96,7 +96,37 @@ export function AICopilot({ open, onClose, chatLog, onSendMessage, isThinking }:
                 <p className="font-mono text-[9px] uppercase tracking-wider text-dim mb-1">
                   {isUser ? "You" : "NexTask Agent"}
                 </p>
-                <p className="whitespace-pre-wrap">{msg.content}</p>
+                <div className="space-y-1 leading-relaxed">
+                  {(() => {
+                    const lines = msg.content.split("\n");
+                    return lines.map((line, lineIdx) => {
+                      const isBullet = line.trim().startsWith("- ") || line.trim().startsWith("* ");
+                      const cleanLine = isBullet ? line.trim().substring(2) : line;
+                      const parts = cleanLine.split(/\*\*([\s\S]*?)\*\*/g);
+                      
+                      const inlineContent = parts.map((part, partIdx) => {
+                        if (partIdx % 2 === 1) {
+                          return <strong key={partIdx} className="font-semibold text-white">{part}</strong>;
+                        }
+                        return part;
+                      });
+
+                      if (isBullet) {
+                        return (
+                          <div key={lineIdx} className="flex gap-1.5 items-start pl-1 py-0.5">
+                            <span className="text-accent select-none mt-1 shrink-0">•</span>
+                            <span>{inlineContent}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <p key={lineIdx} className="min-h-[1em]">
+                          {inlineContent}
+                        </p>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
             );
           })}

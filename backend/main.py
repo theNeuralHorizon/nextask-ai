@@ -740,18 +740,30 @@ def get_gmail_auth_url():
     """Return the Google OAuth URL for the frontend to redirect to."""
     from gmail_service import create_auth_flow
 
-    state = secrets.token_urlsafe(32)
-    # Store state for CSRF protection
-    store.set_gmail_auth_state(state)
-    flow = create_auth_flow(state)
+    state_token = secrets.token_urlsafe(16)
+    flow = create_auth_flow(state_token)
+    
+    # Trigger authorization url generation to assign a code_verifier
+    flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent",
+    )
+    
+    verifier = getattr(flow, "code_verifier", "")
+    # Package verifier with state to persist across stateless server instances
+    combined_state = f"{state_token}:{verifier}"
+    
+    # Recreate auth flow with the packaged state
+    flow = create_auth_flow(combined_state)
     auth_url = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent",
     )
-    # Save the PKCE code verifier
-    if hasattr(flow, "code_verifier") and flow.code_verifier:
-        store.set_gmail_code_verifier(flow.code_verifier)
+    
+    store.set_gmail_auth_state(combined_state)
+    store.set_gmail_code_verifier(verifier)
     return {"auth_url": auth_url[0]}
 
 
@@ -763,21 +775,29 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
     if error:
         return {"status": "error", "detail": f"OAuth error: {error}"}
 
-    expected_state = store.get_gmail_auth_state()
-    if not state or state != expected_state:
-        return {"status": "error", "detail": "State mismatch. Possible CSRF."}
+    if not state:
+        return {"status": "error", "detail": "Missing state parameter."}
+
+    parts = state.split(":")
+    verifier = parts[1] if len(parts) > 1 else ""
 
     try:
         flow = create_auth_flow(state)
-        # Restore PKCE code verifier
-        verifier = store.get_gmail_code_verifier()
+        # Restore PKCE code verifier from state token to handle stateless routing
         if verifier:
             flow.code_verifier = verifier
+        else:
+            local_verifier = store.get_gmail_code_verifier()
+            if local_verifier:
+                flow.code_verifier = local_verifier
+                
         flow.fetch_token(code=code)
         creds = flow.credentials
         save_credentials_to_store(store, creds)
+        
         store.set_gmail_auth_state(None)
         store.set_gmail_code_verifier(None)
+        
         # Redirect the user's browser back to the app
         frontend_url = os.getenv(
             "FRONTEND_URL",
