@@ -54,7 +54,7 @@ export function MeetingPrep() {
             <span className="text-[10px] font-mono text-dim uppercase tracking-wider">
               Next Meeting Prep
             </span>
-            <h4 className="text-sm font-semibold text-white leading-tight">
+            <h4 className="text-sm font-semibold text-white leading-tight" title={meeting.title}>
               {meeting.title}
             </h4>
           </div>
@@ -69,7 +69,7 @@ export function MeetingPrep() {
               <span className="text-[9px] font-mono text-accent bg-accent/10 px-1 rounded shrink-0 uppercase tracking-wider">
                 {p.type}
               </span>
-              <p className="text-muted-foreground truncate">{p.label}</p>
+              <p className="text-muted-foreground truncate" title={p.label}>{p.label}</p>
             </div>
           ))}
           {prepMaterials.length === 0 && (

@@ -59,7 +59,7 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
           <p className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">
             Goal / {category}
           </p>
-          <h4 className="text-base font-medium text-foreground leading-snug max-w-[15ch] group-hover:text-accent transition-colors">
+          <h4 className="text-base font-medium text-foreground leading-snug max-w-[15ch] group-hover:text-accent transition-colors" title={goal.title}>
             {goal.title}
           </h4>
         </div>
@@ -81,9 +81,9 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
           </span>
         </div>
       </div>
-
+ 
       <div className="flex items-center justify-between mt-2 gap-2">
-        <p className="text-[11px] text-dim font-mono leading-none">{meta}</p>
+        <p className="text-[11px] text-dim font-mono leading-none" title={meta}>{meta}</p>
         
         <button
           disabled={isUpdating}
