@@ -7,19 +7,49 @@ const WS_BASE = API_BASE.replace("https://", "wss://").replace("http://", "ws://
 
 interface VoiceOrbProps {
   onResponseReceived: (userMessage: string, aiResponse: string) => void;
+  isGeneratingBrief?: boolean;
+  activeRisksCount?: number;
 }
 
 type OrbStatus = "idle" | "connecting" | "listening" | "thinking" | "speaking";
 
-const LABEL: Record<OrbStatus, string> = {
-  idle: "Standby",
-  connecting: "Connecting",
-  listening: "Listening",
-  thinking: "Processing",
-  speaking: "Responding",
-};
+const STYLE_INJECT = `
+@keyframes orb-standby {
+  0%, 100% { box-shadow: 0 0 20px 4px rgba(99, 102, 241, 0.3); transform: scale(1); }
+  50% { box-shadow: 0 0 40px 8px rgba(99, 102, 241, 0.6); transform: scale(1.04); }
+}
+@keyframes orb-active {
+  0%, 100% { box-shadow: 0 0 30px 6px rgba(16, 185, 129, 0.4); transform: scale(1); }
+  50% { box-shadow: 0 0 60px 12px rgba(16, 185, 129, 0.7); transform: scale(1.04); }
+}
+@keyframes orb-alert {
+  0%, 100% { box-shadow: 0 0 25px 5px rgba(239, 68, 68, 0.4); transform: scale(1); }
+  50% { box-shadow: 0 0 50px 10px rgba(239, 68, 68, 0.75); transform: scale(1.04); }
+}
+@keyframes orb-voice-ring {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
 
-export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
+.animate-orb-standby {
+  animation: orb-standby 3s infinite ease-in-out;
+}
+.animate-orb-active {
+  animation: orb-active 1.5s infinite ease-in-out;
+}
+.animate-orb-alert {
+  animation: orb-alert 2s infinite ease-in-out;
+}
+.animate-orb-voice-ring {
+  animation: orb-voice-ring 1.8s infinite cubic-bezier(0.16, 1, 0.3, 1);
+}
+`;
+
+export const VoiceOrb: React.FC<VoiceOrbProps> = ({
+  onResponseReceived,
+  isGeneratingBrief = false,
+  activeRisksCount = 0,
+}) => {
   const [status, setStatus] = useState<OrbStatus>("idle");
   const [transcript, setTranscript] = useState<string>("");
   const [heard, setHeard] = useState<string>(""); // What the AI heard/transcribed
@@ -322,42 +352,76 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
     }
   };
 
+  // Derived state for reactive animations
+  let orbState: "standby" | "active" | "voice" | "alert" = "standby";
+  let stateText = "STANDBY";
+  let coreOrbClass = "bg-primary shadow-[0_0_24px_rgba(59,130,246,0.55)]";
+  let animateClass = "animate-orb-standby";
+
+  if (isGeneratingBrief) {
+    orbState = "active";
+    stateText = "BRIEF GENERATING";
+    coreOrbClass = "bg-emerald-500 shadow-[0_0_24px_rgba(16,185,129,0.65)]";
+    animateClass = "animate-orb-active";
+  } else if (status === "listening" || status === "speaking" || status === "thinking") {
+    orbState = "voice";
+    stateText = status === "listening" ? "LISTENING" : status === "thinking" ? "PROCESSING" : "RESPONDING";
+    coreOrbClass = status === "listening" ? "bg-cyan-500 shadow-[0_0_24px_rgba(6,182,212,0.65)]" :
+                   status === "thinking" ? "bg-purple-500 shadow-[0_0_24px_rgba(168,85,247,0.65)]" :
+                   "bg-emerald-500 shadow-[0_0_24px_rgba(16,185,129,0.65)]";
+    animateClass = "";
+  } else if (activeRisksCount > 0) {
+    orbState = "alert";
+    stateText = "RISK DETECTED";
+    coreOrbClass = "bg-critical shadow-[0_0_24px_rgba(239,68,68,0.65)]";
+    animateClass = "animate-orb-alert";
+  }
+
   return (
     <div className="flex flex-col items-center p-6 bg-surface/40 rounded-2xl ring-1 ring-white/5 w-full hover:ring-white/10 transition-shadow">
+      <style>{STYLE_INJECT}</style>
+      
       {/* Waveform Visualizer & Orb Button */}
       <button
         onClick={handleOrbClick}
         className="relative size-28 flex items-center justify-center focus:outline-none group"
       >
+        {/* Core animating glow container */}
         <div className={cn(
-          "absolute inset-0 rounded-full bg-accent/10 transition-all duration-300",
-          status !== "idle" && "orb-pulse",
-          status === "listening" && "bg-cyan-500/10",
-          status === "thinking" && "bg-purple-500/10",
-          status === "speaking" && "bg-emerald-500/10",
+          "absolute inset-0 rounded-full transition-all duration-300",
+          animateClass,
+          orbState === "voice" && "bg-cyan-500/5",
         )} />
+        
+        {/* Voice active ripple rings */}
+        {orbState === "voice" && (
+          <>
+            <div className="absolute inset-0 rounded-full border border-cyan-500/30 animate-orb-voice-ring" style={{ animationDelay: "0s" }} />
+            <div className="absolute inset-0 rounded-full border border-cyan-500/25 animate-orb-voice-ring" style={{ animationDelay: "0.6s" }} />
+            <div className="absolute inset-0 rounded-full border border-cyan-500/15 animate-orb-voice-ring" style={{ animationDelay: "1.2s" }} />
+          </>
+        )}
+        
+        {/* Decorative inner rings */}
         <div className={cn(
           "absolute inset-3 rounded-full border transition-all duration-300",
-          status === "listening" ? "border-cyan-500/20" :
-          status === "thinking" ? "border-purple-500/20" :
-          status === "speaking" ? "border-emerald-500/20" : "border-accent/20"
+          orbState === "voice" ? "border-cyan-500/20" :
+          orbState === "active" ? "border-emerald-500/20" :
+          orbState === "alert" ? "border-critical/20" : "border-accent/20"
         )} />
         <div className={cn(
           "absolute inset-6 rounded-full border transition-all duration-300",
-          status === "listening" ? "border-cyan-500/10" :
-          status === "thinking" ? "border-purple-500/10" :
-          status === "speaking" ? "border-emerald-500/10" : "border-accent/10"
+          orbState === "voice" ? "border-cyan-500/10" :
+          orbState === "active" ? "border-emerald-500/10" :
+          orbState === "alert" ? "border-critical/10" : "border-accent/10"
         )} />
         
         {/* Core Pulsing Orb */}
         <div
           className={cn(
             "size-9 rounded-full transition-all duration-500",
-            status === "idle" && "bg-primary shadow-[0_0_24px_rgba(59,130,246,0.55)]",
-            status === "connecting" && "bg-amber-500 shadow-[0_0_24px_rgba(245,158,11,0.55)] animate-pulse",
-            status === "listening" && "bg-cyan-500 shadow-[0_0_24px_rgba(6,182,212,0.65)] orb-listen",
-            status === "thinking" && "bg-purple-500 shadow-[0_0_24px_rgba(168,85,247,0.65)] animate-pulse",
-            status === "speaking" && "bg-emerald-500 shadow-[0_0_24px_rgba(16,185,129,0.65)]",
+            coreOrbClass,
+            (status === "connecting" || status === "thinking") && "animate-pulse"
           )}
         />
       </button>
@@ -372,11 +436,10 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({ onResponseReceived }) => {
           )} />
           <p className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">
             State: <span className={cn(
-              status === "listening" ? "text-cyan-400" :
-              status === "thinking" ? "text-purple-400" :
-              status === "speaking" ? "text-emerald-400" :
-              status === "connecting" ? "text-amber-400" : "text-accent"
-            )}>{LABEL[status]}</span>
+              orbState === "voice" ? "text-cyan-400" :
+              orbState === "active" ? "text-emerald-400" :
+              orbState === "alert" ? "text-critical" : "text-accent"
+            )}>{stateText}</span>
           </p>
         </div>
 

@@ -33,8 +33,15 @@ const TONE_BG: Record<Block["tone"], string> = {
   success: "bg-success/30 ring-success/40",
 };
 
+const defaultBlocks: Block[] = [
+  { id: "def-1", label: "Q3 Financial Analysis", start: 14, end: 16, tone: "accent" },
+  { id: "def-2", label: "Team standup", start: 16.5, end: 17, tone: "success" },
+  { id: "def-3", label: "Slide deck prep", start: 19, end: 21, tone: "accent" },
+  { id: "def-4", label: "Budget review — deadline buffer", start: 22, end: 23, tone: "warn" },
+];
+
 export function DayTimeline() {
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  const [blocks, setBlocks] = useState<Block[]>(defaultBlocks);
   const [nowPct, setNowPct] = useState(0);
   const [timelineWindow, setTimelineWindow] = useState({ start: 8, end: 19 });
 
@@ -77,10 +84,18 @@ export function DayTimeline() {
               }
               return { id: e.id, label: e.title, start: startH, end: endH, tone };
             });
-          setBlocks(mapped);
+          const merged = [...defaultBlocks, ...mapped];
+          const unique = merged.reduce((acc: Block[], current) => {
+            const x = acc.find(item => item.label === current.label && item.start === current.start);
+            if (!x) return acc.concat([current]);
+            return acc;
+          }, []);
+          setBlocks(unique);
+        } else {
+          setBlocks(defaultBlocks);
         }
       } catch {
-        // Backend unavailable
+        setBlocks(defaultBlocks);
       }
     };
     fetchEvents();
@@ -134,17 +149,19 @@ export function DayTimeline() {
               const endClamped = Math.min(END, b.end);
               const left = ((startClamped - START) / SPAN) * 100;
               const width = ((endClamped - startClamped) / SPAN) * 100;
+              const duration = b.end - b.start;
+              const showLabel = duration >= 1.5;
               return (
                 <div
                   key={b.id}
                   className={cn(
-                    "absolute top-2 bottom-2 rounded-lg ring-1 px-3 flex items-center text-[10px] font-medium text-foreground/90 truncate select-none transition-all duration-300 hover:brightness-110",
+                    "absolute top-[20%] bottom-[20%] rounded-[4px] ring-1 px-3 flex items-center text-[10px] font-medium text-foreground/90 truncate select-none transition-all duration-300 hover:brightness-110",
                     TONE_BG[b.tone],
                   )}
                   style={{ left: `${left}%`, width: `${width}%` }}
-                  title={`${b.label} (${Math.floor(b.start)}:00-${Math.floor(b.end)}:00)`}
+                  title={`${b.label} (${duration.toFixed(1)}h)`}
                 >
-                  {b.label}
+                  {showLabel ? b.label : ""}
                 </div>
               );
             })}

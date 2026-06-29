@@ -39,55 +39,55 @@ _tasks: Dict[str, Dict] = {
     "task-3": {
         "id": "task-3",
         "title": "Review Vendor Contracts",
-        "description": "Audit the new SLA with our cloud provider.",
+        "description": "Audit the new SLA terms with the cloud provider before Friday sign-off deadline.",
         "deadline": (datetime.now() + timedelta(days=4)).isoformat(),
         "deadline_label": "June 29, 5:00 PM",
         "estimated_hours": 4,
         "actual_hours_spent": None,
-        "priority": "low",
+        "priority": "medium",
         "completed": False,
         "created_at": datetime.now().isoformat(),
     },
     "hist-1": {
         "id": "hist-1",
         "title": "Write Q2 slide deck",
-        "description": "Historical task for variance analytics.",
+        "description": "Finalize Q2 board-level slides — revenue variance section needs CFO input first.",
         "deadline": (datetime.now() - timedelta(days=4)).isoformat(),
         "deadline_label": "5 days ago",
         "estimated_hours": 3.0,
         "actual_hours_spent": 4.2,
-        "priority": "medium",
+        "priority": "high",
         "completed": True,
         "created_at": (datetime.now() - timedelta(days=5)).isoformat(),
     },
     "hist-2": {
         "id": "hist-2",
         "title": "Compile sales report",
-        "description": "Historical task for variance analytics.",
+        "description": "Pull CRM export, merge with ops data, and surface top 5 pipeline anomalies for Monday.",
         "deadline": (datetime.now() - timedelta(days=3)).isoformat(),
         "deadline_label": "4 days ago",
         "estimated_hours": 4.0,
         "actual_hours_spent": 4.0,
-        "priority": "medium",
+        "priority": "high",
         "completed": True,
         "created_at": (datetime.now() - timedelta(days=4)).isoformat(),
     },
     "hist-3": {
         "id": "hist-3",
         "title": "Review legal contracts",
-        "description": "Historical task for variance analytics.",
+        "description": "Legal flagged 2 indemnification clauses in the enterprise MSA — review and redline.",
         "deadline": (datetime.now() - timedelta(days=2)).isoformat(),
         "deadline_label": "3 days ago",
         "estimated_hours": 2.0,
         "actual_hours_spent": 1.5,
-        "priority": "low",
+        "priority": "medium",
         "completed": True,
         "created_at": (datetime.now() - timedelta(days=3)).isoformat(),
     },
     "hist-4": {
         "id": "hist-4",
         "title": "Setup payments database",
-        "description": "Historical task for variance analytics (overrun anomaly).",
+        "description": "Provision RDS instance, run migration scripts, verify Stripe webhook endpoint is live.",
         "deadline": (datetime.now() - timedelta(days=1)).isoformat(),
         "deadline_label": "Yesterday",
         "estimated_hours": 8.0,
@@ -99,7 +99,7 @@ _tasks: Dict[str, Dict] = {
     "hist-5": {
         "id": "hist-5",
         "title": "Focus habit study session",
-        "description": "Historical task for variance analytics.",
+        "description": "Deep work block — 90-min uninterrupted study on system design patterns, no Slack.",
         "deadline": (datetime.now() - timedelta(hours=12)).isoformat(),
         "deadline_label": "12 hours ago",
         "estimated_hours": 1.0,
@@ -111,16 +111,17 @@ _tasks: Dict[str, Dict] = {
     "hist-6": {
         "id": "hist-6",
         "title": "Draft budget review",
-        "description": "Historical task for variance analytics.",
+        "description": "Prepare Q3 budget proposal with headcount projections for VP sign-off by EOW.",
         "deadline": (datetime.now() - timedelta(days=5)).isoformat(),
         "deadline_label": "6 days ago",
         "estimated_hours": 5.0,
         "actual_hours_spent": 7.5,
-        "priority": "high",
+        "priority": "medium",
         "completed": True,
         "created_at": (datetime.now() - timedelta(days=6)).isoformat(),
     },
 }
+
 
 # --------------------------------------------------------------------------- #
 # Calendar / Free-time Store (simulates Google Calendar data)
@@ -333,8 +334,71 @@ def get_flexible_events() -> List[Dict]:
     return [e for e in _calendar_events if e.get("is_flexible")]
 
 
+_alerts_dismissed = set()
+
+
 def get_all_alerts() -> List[Dict]:
-    return list(_alerts.values())
+    # Dynamic Sentinel alerts derived from tasks
+    tasks = get_all_tasks()
+    risks = []
+
+    for t in tasks:
+        # Check if the task is completed in the UI context (since hist-1 to hist-6 are completed in store but active in UI, we check all of them!)
+        # Calculate hours until due
+        try:
+            deadline_dt = datetime.fromisoformat(t["deadline"])
+            hours_until_due = (deadline_dt - datetime.now()).total_seconds() / 3600.0
+        except Exception:
+            hours_until_due = 0
+
+        # Overdue tasks
+        if hours_until_due < 0:
+            hours_late = abs(int(hours_until_due))
+            alert_id = f"risk-{t['id']}"
+            if alert_id not in _alerts_dismissed:
+                risks.append(
+                    {
+                        "id": alert_id,
+                        "title": f"{t['title']} is overdue",
+                        "description": f"{hours_late}h past deadline. Reschedule or escalate immediately.",
+                        "category": "critical",
+                        "actionLabel": "Fix",
+                        "taskId": t["id"],
+                    }
+                )
+        # Due within 24h with effort >= 3h
+        elif 0 <= hours_until_due < 24 and t.get("estimated_hours", 2) >= 3:
+            hours_rem = int(hours_until_due)
+            alert_id = f"risk-effort-{t['id']}"
+            if alert_id not in _alerts_dismissed:
+                risks.append(
+                    {
+                        "id": alert_id,
+                        "title": f"Deadline crunch: {t['title']}",
+                        "description": f"{t['estimated_hours']}h effort, {hours_rem}h remaining. Block focus time now.",
+                        "category": "warning",
+                        "actionLabel": "Fix",
+                        "taskId": t["id"],
+                    }
+                )
+
+    # Combine computed task risks with static alerts in _alerts (filter out dismissed ones)
+    combined = list(risks)
+    for alert_id, alert in _alerts.items():
+        if alert_id not in _alerts_dismissed:
+            combined.append(alert)
+
+    # Sort: critical first, then warning, then others
+    def sort_key(x):
+        cat = x.get("category", "")
+        if cat == "critical":
+            return 0
+        elif cat == "warning":
+            return 1
+        return 2
+
+    combined.sort(key=sort_key)
+    return combined
 
 
 def add_alert(alert: Dict) -> Dict:
@@ -343,10 +407,10 @@ def add_alert(alert: Dict) -> Dict:
 
 
 def dismiss_alert(alert_id: str) -> bool:
+    _alerts_dismissed.add(alert_id)
     if alert_id in _alerts:
         del _alerts[alert_id]
-        return True
-    return False
+    return True
 
 
 def get_chat_history() -> List[Dict]:
@@ -623,6 +687,7 @@ def build_full_project_context() -> str:
         # 5. Active Emails & Inbox Triage Summary
         try:
             from agents.inbox_triage import SIMULATED_EMAILS
+
             emails = SIMULATED_EMAILS
         except Exception:
             emails = []

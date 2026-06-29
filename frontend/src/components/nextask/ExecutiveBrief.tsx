@@ -64,11 +64,10 @@ export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: Executive
 
       <div className="max-w-[64ch] text-pretty text-muted-foreground leading-relaxed text-[15px] min-h-[4.5rem]">
         {isLoading ? (
-          <div className="flex items-center gap-2 py-2">
-            <span className="size-2 bg-accent rounded-full animate-bounce" />
-            <span className="size-2 bg-accent rounded-full animate-bounce [animation-delay:0.2s]" />
-            <span className="size-2 bg-accent rounded-full animate-bounce [animation-delay:0.4s]" />
-            <span className="text-xs font-mono text-dim ml-1">Gemini is analyzing your agenda...</span>
+          <div className="space-y-3 py-1.5 animate-pulse">
+            <div className="h-3.5 bg-white/10 rounded-md w-full"></div>
+            <div className="h-3.5 bg-white/10 rounded-md w-[92%]"></div>
+            <div className="h-3.5 bg-white/10 rounded-md w-[78%]"></div>
           </div>
         ) : (
           <>

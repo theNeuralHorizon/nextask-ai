@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -47,7 +48,7 @@ export function MeetingPrep() {
   }
 
   return (
-    <div className="bg-surface/40 ring-1 ring-white/5 rounded-2xl p-5 flex flex-col justify-between h-[180px] hover:ring-white/10 transition-shadow">
+    <div className="bg-surface/40 ring-1 ring-white/5 rounded-2xl p-5 flex flex-col justify-between min-h-[180px] h-auto hover:ring-white/10 transition-shadow pb-4">
       <div className="space-y-2">
         <div className="flex justify-between items-start">
           <div className="space-y-0.5">
@@ -65,12 +66,17 @@ export function MeetingPrep() {
 
         <div className="space-y-1.5 pt-1">
           {prepMaterials.map((p: any, i: number) => (
-            <div key={i} className="flex items-center gap-2 text-[11px]">
-              <span className="text-[9px] font-mono text-accent bg-accent/10 px-1 rounded shrink-0 uppercase tracking-wider">
+            <div key={i} className="flex items-start gap-2 text-[11px] min-w-0">
+              <span className={cn(
+                "text-[9px] font-mono px-1.5 py-0.5 rounded shrink-0 uppercase tracking-wider font-semibold",
+                p.type.toUpperCase() === "PR"
+                  ? "text-[#3b82f6] bg-[#3b82f6]/10 border border-[#3b82f6]/20"
+                  : "text-accent bg-accent/10"
+              )}>
                 {p.type}
               </span>
               <div className="relative group/tooltip flex-1 min-w-0">
-                <p className="text-muted-foreground truncate cursor-help">{p.label}</p>
+                <p className="text-muted-foreground whitespace-normal break-words cursor-help leading-relaxed">{p.label}</p>
                 <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover/tooltip:block bg-surface ring-1 ring-white/10 text-foreground text-[10px] p-2.5 rounded-lg shadow-2xl z-50 whitespace-normal w-64 break-words leading-normal">
                   {p.label}
                 </div>
@@ -83,7 +89,7 @@ export function MeetingPrep() {
         </div>
       </div>
 
-      <div className="flex justify-between items-center border-t border-white/5 pt-2 mt-2">
+      <div className="flex justify-between items-center border-t border-white/5 pt-2 mt-3">
         <span className="text-[10px] font-mono text-dim">{meeting.time} · {meeting.location}</span>
       </div>
     </div>

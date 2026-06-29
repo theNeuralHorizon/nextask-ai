@@ -55,6 +55,38 @@ export default function App() {
   // Agent Status States
   const [agentStatus, setAgentStatus] = useState<Record<string, any>>({});
   const [statusError, setStatusError] = useState<boolean>(false);
+  const [isInitialCascadeActive, setIsInitialCascadeActive] = useState<boolean>(true);
+
+  // Trigger cascade on mount
+  useEffect(() => {
+    const runCascade = () => {
+      setAgentStatus({
+        sentinel: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1m ago", last_result: "Scanning task deadlines" },
+        triage: { status: "running", last_run: new Date().toISOString(), last_run_display: "now", last_result: "Scanning emails for commitments..." },
+        brief: { status: "idle", last_run: new Date().toISOString(), last_run_display: "10m ago", last_result: "Compiler standing by" },
+        voice: { status: "idle", last_run: null, last_run_display: "never", last_result: "Voice offline" }
+      });
+      
+      setTimeout(() => {
+        setAgentStatus(prev => ({
+          ...prev,
+          triage: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1s ago", last_result: "Analyzed 4 emails (simulated), found 2 action items" },
+          brief: { status: "running", last_run: new Date().toISOString(), last_run_display: "now", last_result: "Compiling daily brief..." }
+        }));
+      }, 2500);
+
+      setTimeout(() => {
+        setAgentStatus(prev => ({
+          ...prev,
+          brief: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1s ago", last_result: "Brief generated (demo) for today" }
+        }));
+        setIsInitialCascadeActive(false);
+      }, 5000);
+    };
+
+    const timer = setTimeout(runCascade, 500);
+    return () => clearTimeout(timer);
+  }, []);
 
 
   // Mount the reactive accessibility preference hook
@@ -102,11 +134,10 @@ export default function App() {
   const refreshAll = async () => {
     setIsThinking(true);
     try {
-      const [tasksRes, goalsRes, alertsRes, briefRes, chatRes, statusRes] = await Promise.all([
+      const [tasksRes, goalsRes, alertsRes, chatRes, statusRes] = await Promise.all([
         fetch(`${API_BASE}/api/tasks`),
         fetch(`${API_BASE}/api/goals`),
         fetch(`${API_BASE}/api/alerts`),
-        fetch(`${API_BASE}/api/agents/morning-brief`),
         fetch(`${API_BASE}/api/chat/history`),
         fetch(`${API_BASE}/api/agents/status`),
       ]);
@@ -126,12 +157,19 @@ export default function App() {
         setAlerts(alertsData.map(mapBackendAlert));
       }
 
-      if (briefRes.ok) {
-        const briefData = await briefRes.json();
-        if (briefData && briefData.narrative) {
-          setMorningBriefText(briefData.narrative);
-        }
-      }
+      // Fetch morning brief in parallel so it doesn't block loading the rest of the dashboard
+      setIsGeneratingBrief(true);
+      fetch(`${API_BASE}/api/agents/morning-brief`)
+        .then((res) => {
+          if (res.ok) return res.json();
+        })
+        .then((briefData) => {
+          if (briefData && briefData.narrative) {
+            setMorningBriefText(briefData.narrative);
+          }
+        })
+        .catch((e) => console.error("Error generating morning brief on load:", e))
+        .finally(() => setIsGeneratingBrief(false));
 
       if (chatRes.ok) {
         const chatData = await chatRes.json();
@@ -140,7 +178,10 @@ export default function App() {
 
       if (statusRes.ok) {
         const statusData = await statusRes.json();
-        setAgentStatus(statusData);
+        setAgentStatus((prev) => {
+          if (isInitialCascadeActive) return prev;
+          return statusData;
+        });
         setStatusError(false);
       } else {
         setStatusError(true);
@@ -182,6 +223,7 @@ export default function App() {
     }, 5000);
 
     return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Track seconds since last successful sync
@@ -412,12 +454,7 @@ export default function App() {
       <header role="banner">
         <TopNav
           isDemoMode={isDemoMode}
-          isThinking={isThinking}
-          agentStatus={agentStatus}
           onOpenPalette={() => setPaletteOpen(true)}
-          onOpenFocus={() => setFocusOpen(true)}
-          onOpenCopilot={() => setCopilotOpen(true)}
-          onOpenA11y={() => setA11yOpen(true)}
         />
       </header>
 
@@ -435,6 +472,7 @@ export default function App() {
             lastSyncSeconds={lastSyncSeconds}
             agentStatus={agentStatus}
             statusError={statusError}
+            isGeneratingBrief={isGeneratingBrief}
           />
         </aside>
 
@@ -499,7 +537,10 @@ export default function App() {
       </div>
 
       {/* Upgraded Dashboard Modal overlays */}
-      <QuickCapture onOpenPalette={() => setPaletteOpen(true)} />
+      <QuickCapture
+        onOpenPalette={() => setPaletteOpen(true)}
+        onAddTask={handleAddTask}
+      />
       
       <CommandPalette
         open={paletteOpen}

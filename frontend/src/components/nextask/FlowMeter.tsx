@@ -52,7 +52,7 @@ export function FlowMeter({ tasks = [], alerts = [] }: FlowMeterProps) {
   const area = `M0,${H} L${points} L${W},${H} Z`;
 
   return (
-    <div className="bg-surface/50 p-5 rounded-2xl ring-1 ring-white/5 space-y-4">
+    <div className="bg-indigo-950/30 border border-indigo-500/20 p-5 rounded-2xl space-y-4">
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">Flow / Energy Model</p>

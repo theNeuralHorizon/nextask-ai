@@ -19,6 +19,38 @@ interface InboxTriageProps {
   isTriaging: boolean;
 }
 
+function SenderAvatar({ name }: { name: string }) {
+  // Extract clean name, e.g. "Sarah Jenkins <sarah@company.com>" -> "Sarah Jenkins"
+  const cleanName = name.split("<")[0].trim();
+  const initials = cleanName
+    .split(" ")
+    .map((n) => n[0])
+    .filter(Boolean)
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const displayInitials = initials || name.slice(0, 1).toUpperCase();
+  const colors = [
+    "bg-indigo-600/80 ring-indigo-500/30",
+    "bg-emerald-600/80 ring-emerald-500/30",
+    "bg-amber-600/80 ring-amber-500/30",
+    "bg-rose-600/80 ring-rose-500/30",
+    "bg-purple-600/80 ring-purple-500/30",
+  ];
+  // Stable color based on char code sum
+  const charSum = cleanName.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
+  const colorClass = colors[charSum % colors.length];
+
+  return (
+    <div className={cn(
+      "size-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0 ring-4",
+      colorClass
+    )}>
+      {displayInitials}
+    </div>
+  );
+}
+
 export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTriageProps) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [created, setCreated] = useState<Set<string>>(new Set());
@@ -47,9 +79,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
     const params = new URLSearchParams(window.location.search);
     if (params.get("gmail") === "connected") {
       setGmailAuth({ authenticated: true, mode: "gmail" });
-      // Clean URL
       window.history.replaceState({}, "", window.location.pathname);
-      // Refresh emails
       fetchEmails();
     }
   }, []);
@@ -157,7 +187,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
   };
 
   const handleRefresh = async () => {
-    // Re-check auth status too
     try {
       const authRes = await fetch(`${API_BASE}/api/gmail/status`);
       if (authRes.ok) setGmailAuth(await authRes.json());
@@ -170,7 +199,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
           <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em]">
-            {gmailAuth?.authenticated ? "Gmail Inbox" : "Simulated Inbox"}
+            INBOX · {items.length} unread
           </h3>
           <p className="text-[9px] text-dim font-mono">
             {isLoading ? "Scanning…" : `${items.length} item${items.length !== 1 ? "s" : ""} detected`}
@@ -198,39 +227,6 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
             {isTriaging ? "Triaging…" : "AI Triage"}
           </button>
         </div>
-      </div>
-
-      {/* Gmail Auth Status */}
-      <div className={cn(
-        "flex items-center gap-2 px-3 py-2 rounded-lg border",
-        gmailAuth?.authenticated
-          ? "bg-success/[0.03] border-success/20"
-          : "bg-white/[0.02] border-white/5"
-      )}>
-        <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-          <path d="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Z" fill="rgba(234,67,53,0.15)" stroke="rgba(234,67,53,0.4)" strokeWidth="1.5"/>
-          <path d="m2 6 10 7 10-7" stroke="rgba(234,67,53,0.6)" strokeWidth="1.5" strokeLinecap="round"/>
-        </svg>
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] text-muted-foreground font-mono truncate">
-            {gmailAuth?.authenticated ? "Connected · Real Gmail" : "Demo mode · Simulated emails"}
-          </p>
-        </div>
-        {gmailAuth?.authenticated ? (
-          <button
-            onClick={handleDisconnectGmail}
-            className="text-[9px] font-mono text-critical hover:underline shrink-0 cursor-pointer"
-          >
-            Disconnect
-          </button>
-        ) : (
-          <button
-            onClick={handleConnectGmail}
-            className="text-[9px] font-mono text-accent hover:underline shrink-0 cursor-pointer"
-          >
-            Connect
-          </button>
-        )}
       </div>
 
       {/* Email list */}
@@ -268,26 +264,30 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
               )}
               style={{ animationDelay: `${i * 60}ms` }}
             >
-              <div className="flex justify-between items-start">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    {!it.read && (
-                      <span className="size-1.5 rounded-full bg-accent shrink-0" />
-                    )}
-                    <p className="text-xs font-medium truncate text-foreground">{it.subject}</p>
+              <div className="flex gap-3 items-start min-w-0">
+                <SenderAvatar name={it.from} />
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {!it.read && (
+                        <span className="size-1.5 rounded-full bg-accent shrink-0" />
+                      )}
+                      <p className="text-xs font-medium truncate text-foreground">{it.subject}</p>
+                    </div>
+                    <span className="text-[10px] font-mono text-dim shrink-0 ml-2">{it.time}</span>
                   </div>
-                  <p className="text-[11px] text-dim">From {it.from}</p>
+                  <p className="text-[11px] text-dim truncate">From {it.from}</p>
                 </div>
-                <span className="text-[10px] font-mono text-dim shrink-0 ml-2">{it.time}</span>
               </div>
+
               <div className="bg-background/60 p-2.5 rounded-md border border-white/5">
                 <p className="text-[11px] text-muted-foreground italic leading-snug">"{it.quote}"</p>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono text-accent uppercase tracking-wider px-2 py-1 rounded bg-accent/10">
+              <div className="flex items-start gap-2 min-w-0">
+                <span className="text-[10px] font-mono text-accent uppercase tracking-wider px-2 py-1 rounded bg-accent/10 shrink-0">
                   Action
                 </span>
-                <span className="text-[11px] text-foreground truncate">{it.commitment}</span>
+                <span className="text-[11px] text-foreground whitespace-normal break-words max-w-full leading-snug">{it.commitment}</span>
               </div>
 
               {isCreated ? (
@@ -330,12 +330,22 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         )}
       </div>
 
-      <div className="mt-auto p-3 rounded-lg border border-dashed border-white/10">
-        <p className="text-[11px] text-dim leading-relaxed">
-          {gmailAuth?.authenticated
-            ? "Connected to your Gmail. Tap AI Triage to scan."
-            : "Connect Gmail to read real inbox, or use simulated demo data."}
-        </p>
+      <div className="mt-auto pt-4 text-center border-t border-white/5">
+        {!gmailAuth?.authenticated ? (
+          <button
+            onClick={handleConnectGmail}
+            className="text-[10px] font-mono text-dim hover:text-accent uppercase tracking-wider transition-colors cursor-pointer"
+          >
+            Connect Gmail for live inbox →
+          </button>
+        ) : (
+          <button
+            onClick={handleDisconnectGmail}
+            className="text-[10px] font-mono text-critical uppercase tracking-wider hover:underline cursor-pointer"
+          >
+            Disconnect Live Gmail ×
+          </button>
+        )}
       </div>
     </aside>
   );

@@ -20,7 +20,22 @@ const DOT: Record<Priority, string> = {
 };
 
 function formatDue(diff: number): { label: string; tone: string } {
-  if (diff <= 0) return { label: "OVERDUE", tone: "text-critical font-medium" };
+  if (diff <= 0) {
+    const hoursLate = Math.abs(diff) / 3600000;
+    if (hoursLate < 12) {
+      return { label: `${Math.round(hoursLate)}h late`, tone: "text-warn font-medium" };
+    } else if (hoursLate < 48) {
+      const daysLate = hoursLate / 24;
+      if (hoursLate < 24) {
+        return { label: `${Math.round(hoursLate)}h late`, tone: "text-critical font-medium" };
+      } else {
+        return { label: `${Math.round(daysLate)}d late`, tone: "text-critical font-medium" };
+      }
+    } else {
+      const daysLate = Math.round(hoursLate / 24);
+      return { label: `⚠️ ${daysLate}d late`, tone: "text-critical font-bold" };
+    }
+  }
   const m = Math.floor(diff / 60000);
   if (m < 60) return { label: `Due in ${m}m`, tone: m < 30 ? "text-critical font-medium" : "text-warn" };
   const h = Math.floor(m / 60);
@@ -28,6 +43,13 @@ function formatDue(diff: number): { label: string; tone: string } {
   const d = Math.floor(h / 24);
   return { label: d === 1 ? "Tomorrow" : `${d}d`, tone: "text-dim" };
 }
+
+const PRIORITY_MARKER: Record<Priority, { dotColor: string; label: string }> = {
+  critical: { dotColor: "bg-critical", label: "Critical" },
+  high: { dotColor: "bg-critical", label: "High" },
+  medium: { dotColor: "bg-warn", label: "Medium" },
+  low: { dotColor: "bg-white/30", label: "Low" },
+};
 
 interface TaskListProps {
   tasks: Task[];
@@ -165,17 +187,36 @@ export function TaskList({ tasks, onCompleteTask, onAddTask }: TaskListProps) {
                   title="Mark complete"
                 />
                 <div className="min-w-0">
-                  <p className="text-sm font-medium truncate text-foreground group-hover:text-white transition-colors">
-                    {t.title}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium truncate text-foreground group-hover:text-white transition-colors">
+                      {t.title}
+                    </p>
+                    <span className="flex items-center gap-1 bg-white/[0.03] ring-1 ring-white/5 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider text-dim shrink-0">
+                      <span className={cn("size-1.5 rounded-full", PRIORITY_MARKER[t.priority].dotColor)} />
+                      {PRIORITY_MARKER[t.priority].label}
+                    </span>
+                  </div>
                   <p className="text-[11px] text-dim truncate">
                     {t.description || "No description provided"}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-5 text-[11px] font-mono shrink-0 pl-4">
+              <div className="flex items-center gap-4 text-[11px] font-mono shrink-0 pl-4">
                 <span className="text-dim">{t.estimatedHours}h</span>
-                <span className={cn("w-24 text-right", due.tone)}>{due.label}</span>
+                <div className="relative w-24 h-6 flex items-center justify-end">
+                  <span className={cn("absolute right-0 transition-opacity duration-300 group-hover:opacity-0", due.tone)}>
+                    {due.label}
+                  </span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      // Play action: toggle focus state or similar visual trigger
+                    }}
+                    className="absolute right-0 opacity-0 group-hover:opacity-100 transition-all duration-300 bg-accent/10 border border-accent/20 px-2.5 py-1 rounded text-[10px] text-accent font-semibold flex items-center gap-1 hover:bg-accent/20 cursor-pointer"
+                  >
+                    ▶ Focus
+                  </button>
+                </div>
               </div>
             </div>
           );

@@ -584,6 +584,7 @@ async def chat_proxy(
                 or "email" in user_input
             ):
                 from agents.inbox_triage import SIMULATED_EMAILS
+
                 matching_email = None
                 for e in SIMULATED_EMAILS:
                     if "sarah" in user_input and "sarah" in e["from"].lower():
@@ -624,9 +625,7 @@ async def chat_proxy(
                             f"I will follow up with you as soon as I have an update.\n\n"
                             f"Best regards,\n[Your Name]"
                         )
-                    fallback_text = (
-                        f"Here is a draft reply for {sender} regarding '{subject}':\n\n{draft}"
-                    )
+                    fallback_text = f"Here is a draft reply for {sender} regarding '{subject}':\n\n{draft}"
                 else:
                     fallback_text = (
                         "I can help you draft a reply. Which email or sender would you like me to respond to? "
@@ -638,6 +637,7 @@ async def chat_proxy(
                 or "velocity" in user_input
             ):
                 from agents.analytics import ProductivityTrendDetector
+
                 tasks = store.get_all_tasks()
                 trends = ProductivityTrendDetector.detect_trends_and_anomalies(tasks)
                 velocity = trends.get("weekly_velocity", 0)
@@ -931,9 +931,34 @@ def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
         raise HTTPException(status_code=500, detail=f"Inbox Triage Error: {str(e)}")
 
 
+def _get_or_generate_brief(client):
+    brief = store.get_morning_brief()
+    if not brief or not brief.get("narrative"):
+        store.update_agent_status("brief", "Generating morning brief…", "running")
+        store.append_activity("brief", "Morning Brief agent compiling daily agenda...")
+        brief = morning_brief.generate_morning_brief(store, client)
+        store.set_morning_brief(brief)
+        mode = brief.get("mode", "demo")
+        store.update_agent_status(
+            "brief",
+            f"Brief generated ({mode}) for {brief.get('date', 'today')}",
+            "idle",
+        )
+        store.append_activity(
+            "brief",
+            f"Brief composed from {brief.get('metrics', {}).get('total_tasks', 0)} signals",
+        )
+    return brief
+
+
+@app.get("/api/brief")
+def get_brief_auto(client=Depends(get_gemini_client)):
+    return _get_or_generate_brief(client)
+
+
 @app.get("/api/agents/morning-brief")
-def get_morning_brief():
-    return store.get_morning_brief()
+def get_morning_brief(client=Depends(get_gemini_client)):
+    return _get_or_generate_brief(client)
 
 
 @app.post("/api/agents/morning-brief")

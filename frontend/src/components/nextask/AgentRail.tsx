@@ -6,7 +6,7 @@ export interface AlertItem {
   id: string;
   title: string;
   description: string;
-  category: "calendar" | "goal" | "task";
+  category: "calendar" | "goal" | "task" | "critical" | "warning";
   actionLabel?: string;
 }
 
@@ -26,6 +26,7 @@ interface AgentRailProps {
   lastSyncSeconds: number;
   agentStatus?: Record<string, AgentStatus>;
   statusError?: boolean;
+  isGeneratingBrief?: boolean;
 }
 
 export function AgentRail({
@@ -37,6 +38,7 @@ export function AgentRail({
   lastSyncSeconds,
   agentStatus = {},
   statusError = false,
+  isGeneratingBrief = false,
 }: AgentRailProps) {
   const [actioning, setActioning] = useState<Set<string>>(new Set());
 
@@ -66,9 +68,15 @@ export function AgentRail({
     lastSyncSeconds < 60 ? `${lastSyncSeconds}s ago` :
     `${Math.floor(lastSyncSeconds / 60)}m ago`;
 
+  const hasCritical = alerts.some(a => a.category === "critical");
+  const hasWarning = alerts.some(a => a.category === "warning" || a.category === "calendar" || a.category === "task" || alerts.length > 0);
+  
+  const riskScoreText = hasCritical ? "Critical" : hasWarning ? "Elevated" : "Minimal";
+  const riskTone = hasCritical || hasWarning ? ("warn" as const) : ("dim" as const);
+
   const telemetryData = [
     { label: "Active Risks", value: alerts.length.toString(), tone: alerts.length > 0 ? "warn" : ("dim" as const) },
-    { label: "Risk Score", value: alerts.length > 0 ? "Elevated" : "Minimal", tone: alerts.length > 0 ? "warn" : ("accent" as const) },
+    { label: "Risk Score", value: riskScoreText, tone: riskTone },
     { label: "Pending Tasks", value: tasksCount.toString(), tone: "accent" as const },
     { label: "Last Sync", value: lastSyncText, tone: ("dim" as const) },
   ];
@@ -130,7 +138,11 @@ export function AgentRail({
   return (
     <aside className="w-80 shrink-0 border-r border-white/5 flex flex-col p-6 gap-8 overflow-y-auto bg-background" aria-label="Agent telemetry and risk alerts">
       {/* Voice Orb */}
-      <VoiceOrb onResponseReceived={onVoiceResponse} />
+      <VoiceOrb
+        onResponseReceived={onVoiceResponse}
+        isGeneratingBrief={isGeneratingBrief}
+        activeRisksCount={alerts.length}
+      />
 
       {/* Telemetry Section */}
       <div className="space-y-3">
@@ -171,8 +183,8 @@ export function AgentRail({
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={cn(
                       "size-1.5 rounded-full shrink-0",
-                      isRunning && "bg-accent animate-pulse",
-                      s.status === "idle" && "bg-success",
+                      isRunning && "bg-success animate-pulse shadow-[0_0_8px_#10b981]",
+                      s.status === "idle" && "bg-success/60",
                       s.status === "error" && "bg-critical",
                       !s.last_run && "bg-dim",
                     )} />
@@ -214,13 +226,16 @@ export function AgentRail({
               <div
                 key={a.id}
                 className={cn(
-                  "p-3 rounded-lg bg-critical/[0.04] ring-1 ring-critical/20 space-y-2.5 anim-slide-in-left transition-all duration-350",
+                  "p-3 rounded-lg space-y-2.5 anim-slide-in-left transition-all duration-350",
+                  a.category === "critical"
+                    ? "bg-critical/[0.04] ring-1 ring-critical/20"
+                    : "bg-warn/[0.04] ring-1 ring-warn/20",
                   isPending && "opacity-50 scale-95"
                 )}
                 style={{ animationDelay: `${i * 60}ms` }}
               >
                 <div className="flex gap-2 items-start">
-                  <svg className="size-4 shrink-0 text-critical mt-0.5" viewBox="0 0 16 16" fill="currentColor">
+                  <svg className={cn("size-4 shrink-0 mt-0.5", a.category === "critical" ? "text-critical" : "text-warn")} viewBox="0 0 16 16" fill="currentColor">
                     <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm.75 4v3.5a.75.75 0 0 1-1.5 0V5a.75.75 0 0 1 1.5 0ZM8 11a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z" />
                   </svg>
                   <div className="space-y-1">

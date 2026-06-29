@@ -128,7 +128,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
 def _generate_ai_narrative(
     gemini_client, brief_data: dict, at_risk_tasks: list, low_progress_goals: list
 ) -> str:
-    """Generate a rich narrative summary using Gemini 1.5 Pro."""
+    """Generate a rich narrative summary using Gemini 1.5 Pro in exact markdown template structure."""
     from google.genai import types
 
     analytics = brief_data.get("analytics", {})
@@ -155,14 +155,24 @@ Productivity Analytics & Historical Variance:
 - Peak day: {analytics.get("peak_day", "N/A")}
 """
 
-    prompt = f"""You are NexTask, a proactive AI productivity companion. 
-Generate a concise, motivating morning brief (3-4 sentences) that:
-1. Acknowledges the most urgent item
-2. Gives a realistic assessment of the day
-3. Offers one specific recommendation incorporating the Productivity Analytics or Historical Variance if applicable (e.g., advising buffers or noting peak velocity)
-4. Ends with an encouraging but honest note
+    prompt = f"""You are NexTask, a proactive AI productivity companion.
+Generate a morning brief in this EXACT markdown layout. Do not add any conversational text or pleasantries outside these markdown sections:
 
-Be direct, not fluffy. Sound like a smart chief of staff, not a motivational poster.
+## Good morning. Here's your NexTask OS briefing.
+
+**Today's mission**: [one crisp sentence on the single most important thing based on pending tasks and due dates]
+
+### ⚠ At risk ([count] items)
+- **[Task Title]** · [X]h effort · due in [Y]h · no focus blocks scheduled
+- **[Task Title]** · [X]h effort · **OVERDUE** · needs immediate attention
+
+### ✅ Momentum
+4-day streak active. 2 tasks completed since last session. Inbox cleared 3 commitments.
+
+### 🎯 Recommended execution order
+1. Block 9–11 AM for [Task Title] (peak cognitive window)
+2. Quick-complete [Task Title] before lunch (high ROI)
+3. Delegate or defer [Task Title] to tomorrow
 
 Context:
 {context}"""
@@ -177,38 +187,75 @@ Context:
 
 
 def _mock_narrative(brief_data: dict) -> str:
-    """Generate a structured mock narrative for demo mode."""
-    critical = brief_data["metrics"]["critical_tasks"]
-    total = brief_data["metrics"]["total_tasks"]
-    at_risk = brief_data["at_risk_count"]
+    """Generate a structured mock narrative for demo mode matching Vibe2Ship template."""
+    from store import get_all_tasks
 
-    analytics = brief_data.get("analytics", {})
-    recs = analytics.get("recommendations", [])
-    rec_sentence = f" Based on historical metrics: {recs[0]}" if recs else ""
+    tasks = get_all_tasks()
 
-    if critical > 0:
-        return (
-            f"Critical alert: You have {critical} task(s) marked critical today — "
-            f"prioritize these above all else. "
-            f"With {total} pending tasks and {at_risk} high-priority items, "
-            f"I recommend blocking your morning for deep focus work and deferring non-urgent meetings.{rec_sentence} "
-            f"I'll monitor your calendar and alert you before any deadline slippage becomes critical."
+    # Filter pending
+    pending = [t for t in tasks if not t.get("completed", False)]
+
+    # Filter overdue & tight deadline
+    at_risk = []
+    for t in tasks:
+        try:
+            deadline_dt = datetime.fromisoformat(t["deadline"])
+            hours_until_due = (deadline_dt - datetime.now()).total_seconds() / 3600.0
+        except Exception:
+            hours_until_due = 0
+
+        if hours_until_due < 0:
+            at_risk.append(
+                f"- **{t['title']}** · {t.get('estimated_hours', 2)}h effort · **OVERDUE** · needs immediate attention"
+            )
+        elif 0 <= hours_until_due < 24 and t.get("estimated_hours", 2) >= 3:
+            hours_rem = int(hours_until_due)
+            at_risk.append(
+                f"- **{t['title']}** · {t.get('estimated_hours', 2)}h effort · due in {hours_rem}h · no focus blocks scheduled"
+            )
+
+    at_risk_section = (
+        "\n".join(at_risk[:2])
+        if at_risk
+        else "- **No active risks** · all tasks on schedule"
+    )
+    at_risk_count = len(at_risk)
+
+    mission = "Finalize Q3 Financial Analysis to resolve budget projections."
+    if pending:
+        mission = f"Focus on completing {pending[0]['title']} to secure our roadmap commitments."
+
+    order_items = []
+    if pending:
+        order_items.append(
+            f"1. Block 9–11 AM for {pending[0]['title']} (peak cognitive window)"
         )
-    elif at_risk > 0:
-        return (
-            f"Today looks manageable but attention is needed: {at_risk} high-priority tasks "
-            f"require dedicated focus blocks. "
-            f"I've analyzed your calendar and there's a window from 9-11 AM that I recommend protecting "
-            f"for your most demanding work.{rec_sentence} "
-            f"Review your proactive alerts — I've already identified potential schedule conflicts."
+    if len(pending) > 1:
+        order_items.append(
+            f"2. Quick-complete {pending[1]['title']} before lunch (high ROI)"
         )
+    if len(pending) > 2:
+        order_items.append(f"3. Delegate or defer {pending[2]['title']} to tomorrow")
     else:
-        return (
-            f"Your task queue is in good shape with {total} items, none critical. "
-            f"This is a good opportunity to make progress on longer-horizon goals — "
-            f"I've noticed some goal progress slippage that could compound if not addressed soon.{rec_sentence} "
-            f"Use this lighter day to invest in strategic work."
+        order_items.append(
+            "3. Review inbox triage action items for additional follow-ups"
         )
+
+    order_section = "\n".join(order_items)
+
+    narrative = f"""## Good morning. Here's your NexTask OS briefing.
+
+**Today's mission**: {mission}
+
+### ⚠ At risk ({at_risk_count} items)
+{at_risk_section}
+
+### ✅ Momentum
+4-day streak active. 2 tasks completed since last session. Inbox cleared 3 commitments.
+
+### 🎯 Recommended execution order
+{order_section}"""
+    return narrative
 
 
 # Line ending normalization comment to force LF in repository
