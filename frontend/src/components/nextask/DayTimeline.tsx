@@ -11,9 +11,7 @@ type Block = {
   tone: "accent" | "warn" | "critical" | "dim" | "success";
 };
 
-const START = 8;
-const END = 19;
-const SPAN = END - START;
+
 
 const TONE_MAP: Record<string, Block["tone"]> = {
   standup: "dim",
@@ -38,6 +36,24 @@ const TONE_BG: Record<Block["tone"], string> = {
 export function DayTimeline() {
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [nowPct, setNowPct] = useState(0);
+  const [timelineWindow, setTimelineWindow] = useState({ start: 8, end: 19 });
+
+  useEffect(() => {
+    const calcWindow = () => {
+      const currentHour = new Date().getHours();
+      // Center a 10-hour window around the current hour, bound between 0 and 24
+      const start = Math.max(0, Math.min(14, currentHour - 3));
+      const end = Math.min(24, start + 10);
+      setTimelineWindow({ start, end });
+    };
+    calcWindow();
+    const t = setInterval(calcWindow, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const START = timelineWindow.start;
+  const END = timelineWindow.end;
+  const SPAN = END - START;
 
   useEffect(() => {
     const fetchEvents = async () => {
@@ -45,16 +61,22 @@ export function DayTimeline() {
         const res = await fetch(`${API_BASE}/api/calendar/events`);
         if (res.ok) {
           const events = await res.json();
-          const mapped: Block[] = events.map((e: any) => {
-            const startH = new Date(e.start).getHours() + new Date(e.start).getMinutes() / 60;
-            const endH = new Date(e.end).getHours() + new Date(e.end).getMinutes() / 60;
-            const titleLower = e.title.toLowerCase();
-            let tone: Block["tone"] = "accent";
-            for (const [key, t] of Object.entries(TONE_MAP)) {
-              if (titleLower.includes(key)) { tone = t; break; }
-            }
-            return { id: e.id, label: e.title, start: startH, end: endH, tone };
-          });
+          const mapped: Block[] = events
+            .filter((e: any) => {
+              const evDate = new Date(e.start).toDateString();
+              const todayDate = new Date().toDateString();
+              return evDate === todayDate;
+            })
+            .map((e: any) => {
+              const startH = new Date(e.start).getHours() + new Date(e.start).getMinutes() / 60;
+              const endH = new Date(e.end).getHours() + new Date(e.end).getMinutes() / 60;
+              const titleLower = e.title.toLowerCase();
+              let tone: Block["tone"] = "accent";
+              for (const [key, t] of Object.entries(TONE_MAP)) {
+                if (titleLower.includes(key)) { tone = t; break; }
+              }
+              return { id: e.id, label: e.title, start: startH, end: endH, tone };
+            });
           setBlocks(mapped);
         }
       } catch {
@@ -74,29 +96,29 @@ export function DayTimeline() {
     calc();
     const t = setInterval(calc, 30_000);
     return () => clearInterval(t);
-  }, []);
+  }, [START, SPAN]);
 
   const hours = Array.from({ length: SPAN + 1 }, (_, i) => START + i);
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Day Timeline · 08:00 → 19:00
+          Day Timeline · {String(START).padStart(2, "0")}:00 → {String(END).padStart(2, "0")}:00
         </h2>
-        <span className="text-[10px] font-mono text-dim">{blocks.length} blocks scheduled</span>
+        <span className="text-[10px] font-mono text-dim">{blocks.length} block{blocks.length !== 1 ? "s" : ""} scheduled</span>
       </div>
 
-      <div className="relative bg-surface/40 ring-1 ring-white/5 rounded-xl p-4 pt-8">
-        <div className="absolute inset-x-4 top-2 flex justify-between text-[9px] font-mono text-dim uppercase">
+      <div className="relative bg-surface/40 ring-1 ring-white/5 rounded-2xl p-5 pt-10">
+        <div className="absolute inset-x-5 top-3 flex justify-between text-[9px] font-mono text-dim uppercase">
           {hours.map((h) => (
-            <span key={h} style={{ width: 1 }}>
+            <span key={h} style={{ width: 1 }} className="text-center">
               {String(h).padStart(2, "0")}
             </span>
           ))}
         </div>
 
-        <div className="relative h-12 bg-background/60 rounded-md ring-1 ring-white/5 overflow-hidden">
+        <div className="relative h-14 bg-background/60 rounded-xl ring-1 ring-white/5 overflow-hidden">
           {hours.slice(1, -1).map((_, i) => (
             <div
               key={i}
@@ -105,37 +127,43 @@ export function DayTimeline() {
             />
           ))}
 
-          {blocks.map((b) => {
-            const left = ((b.start - START) / SPAN) * 100;
-            const width = ((b.end - b.start) / SPAN) * 100;
-            return (
-              <div
-                key={b.id}
-                className={cn(
-                  "absolute top-1.5 bottom-1.5 rounded ring-1 px-2 flex items-center text-[10px] font-medium text-foreground/90 truncate",
-                  TONE_BG[b.tone],
-                )}
-                style={{ left: `${left}%`, width: `${width}%` }}
-                title={b.label}
-              >
-                {b.label}
-              </div>
-            );
-          })}
+          {blocks
+            .filter((b) => b.end > START && b.start < END)
+            .map((b) => {
+              const startClamped = Math.max(START, b.start);
+              const endClamped = Math.min(END, b.end);
+              const left = ((startClamped - START) / SPAN) * 100;
+              const width = ((endClamped - startClamped) / SPAN) * 100;
+              return (
+                <div
+                  key={b.id}
+                  className={cn(
+                    "absolute top-2 bottom-2 rounded-lg ring-1 px-3 flex items-center text-[10px] font-medium text-foreground/90 truncate select-none transition-all duration-300 hover:brightness-110",
+                    TONE_BG[b.tone],
+                  )}
+                  style={{ left: `${left}%`, width: `${width}%` }}
+                  title={`${b.label} (${Math.floor(b.start)}:00-${Math.floor(b.end)}:00)`}
+                >
+                  {b.label}
+                </div>
+              );
+            })}
 
-          <div
-            className="absolute top-0 bottom-0 w-px bg-accent shadow-[0_0_8px_var(--accent)] z-10"
-            style={{ left: `${nowPct}%` }}
-          >
-            <div className="absolute -top-1.5 -left-1 size-2 rounded-full bg-accent" />
-          </div>
+          {nowPct > 0 && nowPct < 100 && (
+            <div
+              className="absolute top-0 bottom-0 w-px bg-accent shadow-[0_0_10px_var(--accent)] z-10 transition-all duration-300"
+              style={{ left: `${nowPct}%` }}
+            >
+              <div className="absolute -top-1.5 -left-1 size-2 rounded-full bg-accent" />
+            </div>
+          )}
         </div>
 
-        <div className="mt-3 flex items-center gap-4 text-[10px] font-mono text-dim">
-          <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-critical/40" />Critical</span>
-          <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-warn/40" />Deadline-risk</span>
-          <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-accent/40" />Deep work</span>
-          <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-success/40" />Sync</span>
+        <div className="mt-4 flex items-center gap-5 text-[10px] font-mono text-dim flex-wrap border-t border-white/[0.03] pt-3">
+          <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-critical/50 shadow-[0_0_6px_#ef4444]" />Critical</span>
+          <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-warn/50 shadow-[0_0_6px_#f59e0b]" />Deadline-risk</span>
+          <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-accent/50 shadow-[0_0_6px_#3b82f6]" />Deep work</span>
+          <span className="flex items-center gap-2"><span className="size-2 rounded-full bg-success/50 shadow-[0_0_6px_#10b981]" />Sync</span>
         </div>
       </div>
     </section>

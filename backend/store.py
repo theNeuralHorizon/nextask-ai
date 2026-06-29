@@ -125,26 +125,36 @@ _tasks: Dict[str, Dict] = {
 # --------------------------------------------------------------------------- #
 # Calendar / Free-time Store (simulates Google Calendar data)
 # --------------------------------------------------------------------------- #
+def _get_event_time(hour: int, minute: int, day_offset: int = 0) -> datetime:
+    now = datetime.now()
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if day_offset == 0 and target < now:
+        target += timedelta(days=1)
+    elif day_offset > 0:
+        target += timedelta(days=day_offset)
+    return target
+
+
 _calendar_events: List[Dict] = [
     {
         "id": "cal-1",
         "title": "Engineering Standup",
-        "start": (datetime.now() + timedelta(hours=9)).isoformat(),
-        "end": (datetime.now() + timedelta(hours=9, minutes=30)).isoformat(),
+        "start": _get_event_time(10, 0, 0).isoformat(),
+        "end": _get_event_time(10, 30, 0).isoformat(),
         "is_flexible": True,
     },
     {
         "id": "cal-2",
         "title": "Marketing Review Sync",
-        "start": (datetime.now() + timedelta(hours=13)).isoformat(),
-        "end": (datetime.now() + timedelta(hours=14)).isoformat(),
+        "start": _get_event_time(14, 0, 0).isoformat(),
+        "end": _get_event_time(15, 0, 0).isoformat(),
         "is_flexible": True,
     },
     {
         "id": "cal-3",
         "title": "Client Presentation",
-        "start": (datetime.now() + timedelta(days=1, hours=14)).isoformat(),
-        "end": (datetime.now() + timedelta(days=1, hours=15)).isoformat(),
+        "start": _get_event_time(11, 0, 1).isoformat(),
+        "end": _get_event_time(12, 0, 1).isoformat(),
         "is_flexible": False,
     },
 ]
@@ -157,7 +167,7 @@ _goals: Dict[str, Dict] = {
         "id": "goal-1",
         "title": "Complete Project Thesis",
         "progress": 75,
-        "target_date": "June 29",
+        "target_date": (datetime.now() + timedelta(days=2)).strftime("%B %d"),
         "streak_days": 5,
         "last_logged": (datetime.now() - timedelta(hours=2)).isoformat(),
     },
@@ -165,7 +175,7 @@ _goals: Dict[str, Dict] = {
         "id": "goal-2",
         "title": "Learn Advanced Python APIs",
         "progress": 40,
-        "target_date": "July 5",
+        "target_date": (datetime.now() + timedelta(days=8)).strftime("%B %d"),
         "streak_days": 0,
         "last_logged": (datetime.now() - timedelta(days=3)).isoformat(),
     },
