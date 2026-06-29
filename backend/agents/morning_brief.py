@@ -23,6 +23,12 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
     all_goals = store.get_all_goals()
     all_alerts = store.get_all_alerts()
 
+    # Calculate variance and trend analytics
+    from agents.analytics import VarianceAnalyzer, ProductivityTrendDetector
+
+    variance_data = VarianceAnalyzer.analyze_variance(all_tasks)
+    trend_data = ProductivityTrendDetector.detect_trends_and_anomalies(all_tasks, store)
+
     # Analyze task risk levels
     pending_tasks = [t for t in all_tasks if not t.get("completed", False)]
     critical_tasks = [t for t in pending_tasks if t.get("priority") == "critical"]
@@ -47,6 +53,15 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
             "high_priority_tasks": len(high_tasks),
             "active_alerts": len(active_alerts),
             "goals_at_risk": len(low_progress_goals),
+        },
+        "analytics": {
+            "accuracy_score": variance_data.get("accuracy_score", 100.0),
+            "average_variance": variance_data.get("average_variance", 0.0),
+            "weekly_velocity": trend_data.get("weekly_velocity", 0.0),
+            "peak_day": trend_data.get("seasonality", {}).get(
+                "peak_productivity_day", "N/A"
+            ),
+            "recommendations": variance_data.get("recommendations", []),
         },
         "priority_stack": [
             {
@@ -116,6 +131,9 @@ def _generate_ai_narrative(
     """Generate a rich narrative summary using Gemini 1.5 Pro."""
     from google.genai import types
 
+    analytics = brief_data.get("analytics", {})
+    recs_str = "; ".join(analytics.get("recommendations", []))
+
     context = f"""Today is {brief_data["date"]}.
     
 Pending Tasks: {brief_data["metrics"]["total_tasks"]} total
@@ -128,13 +146,20 @@ Top Priority Tasks:
 
 Goals at Risk (< 30% progress):
 {chr(10).join([f"  - {g['title']}: {g['progress']}% complete" for g in low_progress_goals]) if low_progress_goals else "  None — all goals on track!"}
+
+Productivity Analytics & Historical Variance:
+- Task Estimation Accuracy Score: {analytics.get("accuracy_score", 100.0)}%
+- Avg task duration error: {analytics.get("average_variance", 0.0):+.1f} hours
+- Historical feedback / suggestions: {recs_str}
+- Weekly completion velocity: {analytics.get("weekly_velocity", 0.0)} tasks/week
+- Peak day: {analytics.get("peak_day", "N/A")}
 """
 
     prompt = f"""You are NexTask, a proactive AI productivity companion. 
 Generate a concise, motivating morning brief (3-4 sentences) that:
 1. Acknowledges the most urgent item
 2. Gives a realistic assessment of the day
-3. Offers one specific, actionable recommendation
+3. Offers one specific recommendation incorporating the Productivity Analytics or Historical Variance if applicable (e.g., advising buffers or noting peak velocity)
 4. Ends with an encouraging but honest note
 
 Be direct, not fluffy. Sound like a smart chief of staff, not a motivational poster.
@@ -157,12 +182,16 @@ def _mock_narrative(brief_data: dict) -> str:
     total = brief_data["metrics"]["total_tasks"]
     at_risk = brief_data["at_risk_count"]
 
+    analytics = brief_data.get("analytics", {})
+    recs = analytics.get("recommendations", [])
+    rec_sentence = f" Based on historical metrics: {recs[0]}" if recs else ""
+
     if critical > 0:
         return (
             f"Critical alert: You have {critical} task(s) marked critical today — "
             f"prioritize these above all else. "
             f"With {total} pending tasks and {at_risk} high-priority items, "
-            f"I recommend blocking your morning for deep focus work and deferring non-urgent meetings. "
+            f"I recommend blocking your morning for deep focus work and deferring non-urgent meetings.{rec_sentence} "
             f"I'll monitor your calendar and alert you before any deadline slippage becomes critical."
         )
     elif at_risk > 0:
@@ -170,14 +199,14 @@ def _mock_narrative(brief_data: dict) -> str:
             f"Today looks manageable but attention is needed: {at_risk} high-priority tasks "
             f"require dedicated focus blocks. "
             f"I've analyzed your calendar and there's a window from 9-11 AM that I recommend protecting "
-            f"for your most demanding work. "
+            f"for your most demanding work.{rec_sentence} "
             f"Review your proactive alerts — I've already identified potential schedule conflicts."
         )
     else:
         return (
             f"Your task queue is in good shape with {total} items, none critical. "
             f"This is a good opportunity to make progress on longer-horizon goals — "
-            f"I've noticed some goal progress slippage that could compound if not addressed soon. "
+            f"I've noticed some goal progress slippage that could compound if not addressed soon.{rec_sentence} "
             f"Use this lighter day to invest in strategic work."
         )
 

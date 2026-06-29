@@ -19,6 +19,7 @@ _tasks: Dict[str, Dict] = {
         "deadline": (datetime.now() + timedelta(hours=22)).isoformat(),
         "deadline_label": "Tomorrow, 2:00 PM",
         "estimated_hours": 6,
+        "actual_hours_spent": None,
         "priority": "high",
         "completed": False,
         "created_at": datetime.now().isoformat(),
@@ -30,6 +31,7 @@ _tasks: Dict[str, Dict] = {
         "deadline": (datetime.now() + timedelta(days=2)).isoformat(),
         "deadline_label": "June 27, 10:00 AM",
         "estimated_hours": 2,
+        "actual_hours_spent": None,
         "priority": "medium",
         "completed": False,
         "created_at": datetime.now().isoformat(),
@@ -41,9 +43,82 @@ _tasks: Dict[str, Dict] = {
         "deadline": (datetime.now() + timedelta(days=4)).isoformat(),
         "deadline_label": "June 29, 5:00 PM",
         "estimated_hours": 4,
+        "actual_hours_spent": None,
         "priority": "low",
         "completed": False,
         "created_at": datetime.now().isoformat(),
+    },
+    "hist-1": {
+        "id": "hist-1",
+        "title": "Write Q2 slide deck",
+        "description": "Historical task for variance analytics.",
+        "deadline": (datetime.now() - timedelta(days=4)).isoformat(),
+        "deadline_label": "5 days ago",
+        "estimated_hours": 3.0,
+        "actual_hours_spent": 4.2,
+        "priority": "medium",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=5)).isoformat(),
+    },
+    "hist-2": {
+        "id": "hist-2",
+        "title": "Compile sales report",
+        "description": "Historical task for variance analytics.",
+        "deadline": (datetime.now() - timedelta(days=3)).isoformat(),
+        "deadline_label": "4 days ago",
+        "estimated_hours": 4.0,
+        "actual_hours_spent": 4.0,
+        "priority": "medium",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=4)).isoformat(),
+    },
+    "hist-3": {
+        "id": "hist-3",
+        "title": "Review legal contracts",
+        "description": "Historical task for variance analytics.",
+        "deadline": (datetime.now() - timedelta(days=2)).isoformat(),
+        "deadline_label": "3 days ago",
+        "estimated_hours": 2.0,
+        "actual_hours_spent": 1.5,
+        "priority": "low",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=3)).isoformat(),
+    },
+    "hist-4": {
+        "id": "hist-4",
+        "title": "Setup payments database",
+        "description": "Historical task for variance analytics (overrun anomaly).",
+        "deadline": (datetime.now() - timedelta(days=1)).isoformat(),
+        "deadline_label": "Yesterday",
+        "estimated_hours": 8.0,
+        "actual_hours_spent": 12.0,
+        "priority": "high",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=2)).isoformat(),
+    },
+    "hist-5": {
+        "id": "hist-5",
+        "title": "Focus habit study session",
+        "description": "Historical task for variance analytics.",
+        "deadline": (datetime.now() - timedelta(hours=12)).isoformat(),
+        "deadline_label": "12 hours ago",
+        "estimated_hours": 1.0,
+        "actual_hours_spent": 1.0,
+        "priority": "low",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=1)).isoformat(),
+    },
+    "hist-6": {
+        "id": "hist-6",
+        "title": "Draft budget review",
+        "description": "Historical task for variance analytics.",
+        "deadline": (datetime.now() - timedelta(days=5)).isoformat(),
+        "deadline_label": "6 days ago",
+        "estimated_hours": 5.0,
+        "actual_hours_spent": 7.5,
+        "priority": "high",
+        "completed": True,
+        "created_at": (datetime.now() - timedelta(days=6)).isoformat(),
     },
 }
 
@@ -182,6 +257,7 @@ def create_task(
     deadline_label: str,
     estimated_hours: float,
     priority: str,
+    actual_hours_spent: float | None = None,
 ) -> Dict:
     task_id = f"task-{uuid.uuid4().hex[:8]}"
     deadline_dt = datetime.now() + timedelta(days=1)
@@ -192,6 +268,7 @@ def create_task(
         "deadline": deadline_dt.isoformat(),
         "deadline_label": deadline_label,
         "estimated_hours": estimated_hours,
+        "actual_hours_spent": actual_hours_spent,
         "priority": priority,
         "completed": False,
         "created_at": datetime.now().isoformat(),
@@ -202,6 +279,23 @@ def create_task(
 
 def update_task(task_id: str, updates: Dict) -> Dict | None:
     if task_id in _tasks:
+        # If task is being marked completed, auto-impute actual_hours_spent if missing
+        if updates.get("completed") is True and not _tasks[task_id].get(
+            "completed", False
+        ):
+            if (
+                "actual_hours_spent" not in updates
+                and _tasks[task_id].get("actual_hours_spent") is None
+            ):
+                import random
+
+                est = _tasks[task_id].get("estimated_hours", 2.0)
+                # Deterministic random based on task title to keep tests repeatable
+                title = _tasks[task_id].get("title", "")
+                seed_val = sum(ord(c) for c in title)
+                random.seed(seed_val)
+                factor = random.uniform(0.8, 1.4)
+                updates["actual_hours_spent"] = round(est * factor, 2)
         _tasks[task_id].update(updates)
         return _tasks[task_id]
     return None

@@ -290,15 +290,26 @@ def get_tasks():
 @app.post("/api/tasks")
 @limiter.limit("20/minute")
 def create_task(request: Request, task: TaskCreate):
-    # Sanitize inputs
-    sanitized_title = sanitize_input(task.title)
-    sanitized_desc = sanitize_input(task.description)
+    from agents.analytics import TaskSanitizer
+
+    client = get_gemini_client()
+
+    # Sanitize and impute missing fields using TaskSanitizer
+    raw_data = {
+        "title": task.title,
+        "description": task.description,
+        "priority": task.priority,
+        "estimated_hours": task.estimated_hours,
+    }
+    sanitization_result = TaskSanitizer.sanitize_and_impute(raw_data, client)
+    cleaned = sanitization_result["cleaned_task"]
+
     new_task = store.create_task(
-        title=sanitized_title,
-        description=sanitized_desc,
+        title=cleaned["title"],
+        description=cleaned["description"],
         deadline_label=task.deadline_label,
-        estimated_hours=task.estimated_hours,
-        priority=task.priority,
+        estimated_hours=cleaned["estimated_hours"],
+        priority=cleaned["priority"],
     )
     # Run the deadline sentinel automatically to analyze risks
     deadline_sentinel.run_sentinel(store)
@@ -426,8 +437,37 @@ def get_chat_history():
 
 
 def _build_project_context() -> str:
-    """Build a rich context string containing tasks, goals, and active alerts."""
-    return store.build_full_project_context()
+    """Build a rich context string containing tasks, goals, active alerts, and analytics."""
+    base_context = store.build_full_project_context()
+
+    try:
+        from agents.analytics import VarianceAnalyzer, ProductivityTrendDetector
+
+        all_tasks = store.get_all_tasks()
+
+        # Compute estimation variance
+        variance_data = VarianceAnalyzer.analyze_variance(all_tasks)
+        accuracy_score = variance_data.get("accuracy_score", 100.0)
+        avg_var = variance_data.get("average_variance", 0.0)
+        recs = "; ".join(variance_data.get("recommendations", []))
+
+        # Compute productivity trends
+        trend_data = ProductivityTrendDetector.detect_trends_and_anomalies(all_tasks)
+        velocity = trend_data.get("weekly_velocity", 0.0)
+        peak_day = trend_data.get("seasonality", {}).get("peak_productivity_day", "N/A")
+        avg_completions = trend_data.get("average_completions_per_day", 0.0)
+
+        analytics_context = (
+            f"\n\nPRODUCTIVITY METRICS & ESTIMATION ACCURACY (HISTORICAL ANALYSIS):\n"
+            f"- Task Estimation Accuracy Score: {accuracy_score}% (Goal: >90%)\n"
+            f"- Average Task Variance: {avg_var:+.2f} hours (Positive means tasks take longer than estimated, negative means they take less)\n"
+            f"- Personal Scheduling Recommendations: {recs}\n"
+            f"- Rolling Weekly Completion Velocity: {velocity} tasks/week (Average: {avg_completions:.2f} tasks/day)\n"
+            f"- Peak Productivity Day of the Week: {peak_day}\n"
+        )
+        return base_context + analytics_context
+    except Exception as e:
+        return base_context + f"\n\nAnalytics context unavailable: {e}"
 
 
 @app.post("/api/chat")
@@ -834,6 +874,28 @@ def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
 def get_agents_status():
     """Return real-time status snapshot of all background agents."""
     return store.get_agent_status()
+
+
+# --------------------------------------------------------------------------- #
+# Analytics & Anomaly Detection Endpoints
+# --------------------------------------------------------------------------- #
+@app.get("/api/analytics/variance")
+def get_variance_analytics():
+    """Return estimation variance analytics for completed tasks."""
+    from agents.analytics import VarianceAnalyzer
+
+    all_tasks = store.get_all_tasks()
+    return VarianceAnalyzer.analyze_variance(all_tasks)
+
+
+@app.get("/api/analytics/trends")
+def get_trends_analytics():
+    """Return completion velocity and rolling productivity trends/anomalies."""
+    from agents.analytics import ProductivityTrendDetector
+
+    all_tasks = store.get_all_tasks()
+    # Pass store so it can automatically trigger warning alerts
+    return ProductivityTrendDetector.detect_trends_and_anomalies(all_tasks, store)
 
 
 # --------------------------------------------------------------------------- #
