@@ -657,6 +657,9 @@ def get_gmail_auth_url():
         include_granted_scopes="true",
         prompt="consent",
     )
+    # Save the PKCE code verifier
+    if hasattr(flow, "code_verifier") and flow.code_verifier:
+        store.set_gmail_code_verifier(flow.code_verifier)
     return {"auth_url": auth_url[0]}
 
 
@@ -674,10 +677,15 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
 
     try:
         flow = create_auth_flow(state)
+        # Restore PKCE code verifier
+        verifier = store.get_gmail_code_verifier()
+        if verifier:
+            flow.code_verifier = verifier
         flow.fetch_token(code=code)
         creds = flow.credentials
         save_credentials_to_store(store, creds)
         store.set_gmail_auth_state(None)
+        store.set_gmail_code_verifier(None)
         # Redirect the user's browser back to the app
         frontend_url = os.getenv(
             "FRONTEND_URL",

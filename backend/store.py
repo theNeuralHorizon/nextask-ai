@@ -195,6 +195,7 @@ _last_triage_result: Dict | None = None
 
 # Gmail OAuth CSRF state
 _gmail_auth_state: str | None = None
+_gmail_code_verifier: str | None = None
 
 # Gmail OAuth Credentials Store
 _gmail_credentials: Dict = {
@@ -433,6 +434,15 @@ def set_gmail_auth_state(state: str | None):
 
 def get_gmail_auth_state() -> str | None:
     return _gmail_auth_state
+
+
+def set_gmail_code_verifier(verifier: str | None):
+    global _gmail_code_verifier
+    _gmail_code_verifier = verifier
+
+
+def get_gmail_code_verifier() -> str | None:
+    return _gmail_code_verifier
 
 
 def update_agent_status(agent: str, last_result: str = "", status: str = "active"):
