@@ -52,6 +52,10 @@ export default function App() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
 
+  // Agent Status States
+  const [agentStatus, setAgentStatus] = useState<Record<string, any>>({});
+  const [statusError, setStatusError] = useState<boolean>(false);
+
 
   // Mount the reactive accessibility preference hook
   useA11yPrefs();
@@ -98,12 +102,13 @@ export default function App() {
   const refreshAll = async () => {
     setIsThinking(true);
     try {
-      const [tasksRes, goalsRes, alertsRes, briefRes, chatRes] = await Promise.all([
+      const [tasksRes, goalsRes, alertsRes, briefRes, chatRes, statusRes] = await Promise.all([
         fetch(`${API_BASE}/api/tasks`),
         fetch(`${API_BASE}/api/goals`),
         fetch(`${API_BASE}/api/alerts`),
         fetch(`${API_BASE}/api/agents/morning-brief`),
         fetch(`${API_BASE}/api/chat/history`),
+        fetch(`${API_BASE}/api/agents/status`),
       ]);
 
       if (tasksRes.ok) {
@@ -133,10 +138,19 @@ export default function App() {
         setChatLog(chatData.map(mapBackendChat));
       }
 
+      if (statusRes.ok) {
+        const statusData = await statusRes.json();
+        setAgentStatus(statusData);
+        setStatusError(false);
+      } else {
+        setStatusError(true);
+      }
+
       setLastSyncTime(Date.now());
       setLastSyncSeconds(0);
     } catch (e) {
       console.error("Error refreshing state from backend:", e);
+      setStatusError(true);
     } finally {
       setIsThinking(false);
     }
@@ -397,6 +411,7 @@ export default function App() {
         <TopNav
           isDemoMode={isDemoMode}
           isThinking={isThinking}
+          agentStatus={agentStatus}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenFocus={() => setFocusOpen(true)}
           onOpenCopilot={() => setCopilotOpen(true)}
@@ -416,6 +431,8 @@ export default function App() {
             onVoiceResponse={handleVoiceResponse}
             tasksCount={tasks.length}
             lastSyncSeconds={lastSyncSeconds}
+            agentStatus={agentStatus}
+            statusError={statusError}
           />
         </aside>
 

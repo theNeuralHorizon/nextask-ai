@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { THINKING_STATES } from "./mock-data";
 import { MomentumStreak } from "./MomentumStreak";
 import { cn } from "@/lib/utils";
 
 interface TopNavProps {
   isDemoMode: boolean;
   isThinking: boolean;
+  agentStatus?: Record<string, any>;
   onOpenPalette: () => void;
   onOpenFocus: () => void;
   onOpenCopilot: () => void;
@@ -14,20 +14,42 @@ interface TopNavProps {
 
 export function TopNav({
   isDemoMode,
-  isThinking,
+  isThinking: parentIsThinking,
+  agentStatus = {},
   onOpenPalette,
   onOpenFocus,
   onOpenCopilot,
   onOpenA11y,
 }: TopNavProps) {
+  // Check if any agent is running
+  const activeAgent = Object.entries(agentStatus).find(
+    ([, s]) => s.status === "running" || s.status === "listening"
+  );
+  const isThinking = parentIsThinking || !!activeAgent;
+
+  // Cycle through background standby/idle states
+  const IDLE_STATES = ["OS_NOMINAL", "STANDBY", "MONITORING"];
   const [idx, setIdx] = useState(0);
   const [time, setTime] = useState("");
 
-  // Cycle through background thinking states
   useEffect(() => {
-    const t = setInterval(() => setIdx((i) => (i + 1) % THINKING_STATES.length), 3500);
+    const t = setInterval(() => setIdx((i) => (i + 1) % IDLE_STATES.length), 4000);
     return () => clearInterval(t);
   }, []);
+
+  const getThinkingDisplay = () => {
+    if (activeAgent) {
+      const [key] = activeAgent;
+      const agentNames: Record<string, string> = {
+        sentinel: "RISK_EVAL",
+        triage: "INBOX_SCAN",
+        brief: "BRIEF_COMPOSE",
+        voice: "VOICE_ACTIVE",
+      };
+      return agentNames[key] || "PROCESSING...";
+    }
+    return IDLE_STATES[idx];
+  };
 
   // Update clock every second
   useEffect(() => {
@@ -120,7 +142,7 @@ export function TopNav({
         <div className="hidden lg:flex bg-surface ring-1 ring-white/5 px-3 py-1.5 rounded-md items-center gap-2">
           <div className={cn("size-3 rounded-full border-2 border-accent/30 border-t-accent", isThinking && "animate-spin")} />
           <span className="text-[11px] font-mono text-muted-foreground tracking-tight w-28 truncate text-left">
-            <span>{isThinking ? "PROCESSING..." : THINKING_STATES[idx]}</span>
+            <span>{getThinkingDisplay()}</span>
           </span>
         </div>
 

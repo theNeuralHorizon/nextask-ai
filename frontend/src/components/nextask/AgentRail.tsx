@@ -1,8 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { VoiceOrb } from "./VoiceOrb";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
 export interface AlertItem {
   id: string;
@@ -26,6 +24,8 @@ interface AgentRailProps {
   onVoiceResponse: (heard: string, response: string) => void;
   tasksCount: number;
   lastSyncSeconds: number;
+  agentStatus?: Record<string, AgentStatus>;
+  statusError?: boolean;
 }
 
 export function AgentRail({
@@ -35,30 +35,10 @@ export function AgentRail({
   onVoiceResponse,
   tasksCount,
   lastSyncSeconds,
+  agentStatus = {},
+  statusError = false,
 }: AgentRailProps) {
   const [actioning, setActioning] = useState<Set<string>>(new Set());
-  const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
-  const [statusError, setStatusError] = useState(false);
-
-  // Poll real agent status from backend every 4 seconds
-  useEffect(() => {
-    const fetchStatus = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/api/agents/status`);
-        if (res.ok) {
-          const data = await res.json();
-          setAgentStatus(data);
-          setStatusError(false);
-        }
-      } catch {
-        setStatusError(true);
-      }
-    };
-
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   const handleApproveClick = async (id: string) => {
     setActioning((s) => new Set(s).add(id));
