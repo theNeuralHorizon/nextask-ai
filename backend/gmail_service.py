@@ -21,9 +21,12 @@ SCOPES = [
     "https://www.googleapis.com/auth/gmail.modify",
 ]
 
-CLIENT_SECRET_FILE = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)),
-    "client_secret_561686080095-gkthpg942vio1loh540bhhml0l8m2tr4.apps.googleusercontent.com.json",
+CLIENT_SECRET_FILE = os.getenv(
+    "CLIENT_SECRET_FILE_PATH",
+    os.path.join(
+        os.path.dirname(os.path.dirname(__file__)),
+        "client_secret_561686080095-gkthpg942vio1loh540bhhml0l8m2tr4.apps.googleusercontent.com.json",
+    ),
 )
 
 OAUTH_CALLBACK_URL = os.getenv(
@@ -33,9 +36,24 @@ OAUTH_CALLBACK_URL = os.getenv(
 
 
 def _load_client_config() -> dict:
-    """Load the Google OAuth client config from the JSON file."""
-    with open(CLIENT_SECRET_FILE) as f:
-        return json.load(f)
+    """Load the Google OAuth client config from the JSON env var or file."""
+    # 1. Check environment variable first
+    env_json = os.getenv("GMAIL_CLIENT_SECRET_JSON")
+    if env_json:
+        try:
+            return json.loads(env_json)
+        except Exception as e:
+            print(f"Failed to parse GMAIL_CLIENT_SECRET_JSON environment variable: {e}")
+
+    # 2. Fall back to local file
+    if os.path.exists(CLIENT_SECRET_FILE):
+        with open(CLIENT_SECRET_FILE) as f:
+            return json.load(f)
+
+    raise FileNotFoundError(
+        f"Google OAuth client config not found. Neither GMAIL_CLIENT_SECRET_JSON "
+        f"env var nor file at {CLIENT_SECRET_FILE} is available."
+    )
 
 
 def create_auth_flow(state: str) -> Flow:
