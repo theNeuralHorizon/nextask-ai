@@ -476,7 +476,7 @@ export default function App() {
                   onLogProgress={handleLogGoalProgress}
                 />
               ))}
-              <FlowMeter />
+              <FlowMeter tasks={tasks} alerts={alerts} />
             </section>
 
             {/* Active task priorities queue */}

@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 
-// Hourly energy curve (0-100) starting 08:00
-const CURVE = [55, 72, 88, 92, 85, 70, 60, 78, 86, 80, 65, 50];
+interface FlowMeterProps {
+  tasks?: any[];
+  alerts?: any[];
+}
 
-export function FlowMeter() {
+// Base hourly multipliers (0.6 to 1.25) starting 08:00
+const MULTIPLIERS = [0.75, 0.9, 1.15, 1.25, 1.15, 0.9, 0.8, 1.0, 1.1, 1.0, 0.8, 0.65];
+
+export function FlowMeter({ tasks = [], alerts = [] }: FlowMeterProps) {
   const [hover, setHover] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -11,6 +16,24 @@ export function FlowMeter() {
     const t = setInterval(() => setTick((n) => n + 1), 60_000);
     return () => clearInterval(t);
   }, []);
+
+  // Calculate current base load from tasks & alerts
+  const pending = tasks.filter((t: any) => !t.completed);
+  const criticalCount = pending.filter((t: any) => t.priority === "critical").length;
+  const highCount = pending.filter((t: any) => t.priority === "high").length;
+  const otherCount = pending.length - criticalCount - highCount;
+  const alertCount = alerts.length;
+
+  const baseLoad = Math.min(
+    95,
+    Math.max(
+      15,
+      35 + criticalCount * 15 + highCount * 10 + otherCount * 4 + alertCount * 15
+    )
+  );
+
+  // Generate the curve relative to the current baseLoad
+  const CURVE = MULTIPLIERS.map((m) => Math.min(100, Math.round(baseLoad * m)));
 
   const now = new Date();
   const hourIdx = Math.max(0, Math.min(CURVE.length - 1, now.getHours() - 8));
