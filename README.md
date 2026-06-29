@@ -3,6 +3,10 @@
 > 🏆 **Vibe2Ship Hackathon 2026 — Submission for Problem Statement #1**  
 > *A functional, enterprise-grade AI-native agent companion deployed on Google Cloud.*
 
+### 🔗 Deployed Web Application
+- **Frontend App (Vite + React)**: [https://vibe2ship-500419-e149a.web.app](https://vibe2ship-500419-e149a.web.app)
+- **FastAPI API (Google Cloud Run)**: [https://nextask-backend-hbjzgyajtq-el.a.run.app](https://nextask-backend-hbjzgyajtq-el.a.run.app)
+
 ---
 
 ## ✨ The Hackathon Mandate & Our Solution
