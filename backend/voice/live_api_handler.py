@@ -9,8 +9,6 @@ AI's task-aware response, and logs the conversation to chat history.
 
 import asyncio
 import json
-from typing import Optional
-
 
 from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
@@ -23,9 +21,9 @@ def _build_task_context(store_module) -> str:
     return "(task context unavailable)"
 
 
-async def handle_voice_websocket(  # noqa: C901
+async def handle_voice_websocket(
     websocket: WebSocket,
-    client: Optional[object],
+    client: object | None,
     store_module=None,
 ) -> None:
     """
@@ -67,7 +65,7 @@ async def handle_voice_websocket(  # noqa: C901
             # 30-second idle timeout keeps the connection alive with a ping
             try:
                 data = await asyncio.wait_for(websocket.receive(), timeout=30.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try:
                     await websocket.send_text(json.dumps({"type": "ping"}))
                 except Exception:  # noqa: BLE001
@@ -182,8 +180,7 @@ async def handle_voice_websocket(  # noqa: C901
                             # Strip markdown code fences if present
                             if raw.startswith("```"):
                                 raw = raw.split("```")[1]
-                                if raw.startswith("json"):
-                                    raw = raw[4:]
+                                raw = raw.removeprefix("json")
                             parsed = json.loads(raw.strip())
                             heard_text = parsed.get("heard", "")
                             response_text = parsed.get("response", raw)
@@ -297,5 +294,5 @@ async def handle_voice_websocket(  # noqa: C901
                     }
                 )
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            print(f"Could not report voice error to client: {e}")

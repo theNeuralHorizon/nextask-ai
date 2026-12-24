@@ -4,11 +4,11 @@ Handles Google OAuth flow, fetches real inbox via Gmail API,
 and falls back to simulated emails when not authenticated.
 """
 
-import os
-import json
 import base64
+import json
+import os
 from datetime import datetime
-from typing import Optional
+
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -42,7 +42,7 @@ def _load_client_config() -> dict:
     if env_json:
         try:
             return json.loads(env_json)
-        except Exception as e:
+        except ValueError as e:
             print(f"Failed to parse GMAIL_CLIENT_SECRET_JSON environment variable: {e}")
 
     # 2. Fall back to local file
@@ -68,7 +68,7 @@ def create_auth_flow(state: str) -> Flow:
     return flow
 
 
-def credentials_from_store(store_module) -> Optional[Credentials]:
+def credentials_from_store(store_module) -> Credentials | None:
     """Build a Credentials object from stored credentials."""
     creds_data = store_module.get_gmail_credentials()
     token = creds_data.get("access_token")
@@ -102,20 +102,20 @@ def save_credentials_to_store(store_module, creds: Credentials):
     store_module.set_gmail_auth_mode(True)
 
 
-def refresh_credentials(store_module, creds: Credentials) -> Optional[Credentials]:
+def refresh_credentials(store_module, creds: Credentials) -> Credentials | None:
     """Refresh the credentials if expired."""
     try:
         creds.refresh(Request())
         save_credentials_to_store(store_module, creds)
         return creds
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"Gmail token refresh failed: {e}")
         store_module.clear_gmail_credentials()
         store_module.set_gmail_auth_mode(False)
         return None
 
 
-def get_valid_credentials(store_module) -> Optional[Credentials]:
+def get_valid_credentials(store_module) -> Credentials | None:
     """Get valid credentials, refreshing if necessary."""
     creds = credentials_from_store(store_module)
     if not creds:
@@ -189,7 +189,7 @@ def fetch_real_emails(store_module, max_results: int = 20) -> list[dict]:
                         "read": "UNREAD" not in msg_data.get("labelIds", []),
                     }
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 print(f"Error parsing email {msg['id']}: {e}")
                 continue
 
@@ -205,6 +205,6 @@ def fetch_real_emails(store_module, max_results: int = 20) -> list[dict]:
             store_module.set_gmail_auth_mode(False)
         print(f"Gmail API error: {e}")
         return []
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"Gmail fetch error: {e}")
         return []

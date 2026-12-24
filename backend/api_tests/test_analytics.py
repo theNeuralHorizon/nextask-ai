@@ -4,14 +4,15 @@ NexTask Analytics & Sanitizer Test Suite
 
 import os
 import sys
+
 from fastapi.testclient import TestClient
 
 # Ensure backend is importable when running from repo root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import store
+from agents.analytics import ProductivityTrendDetector, TaskSanitizer, VarianceAnalyzer
 from main import app
-from agents.analytics import TaskSanitizer, VarianceAnalyzer, ProductivityTrendDetector
 
 client = TestClient(app)
 

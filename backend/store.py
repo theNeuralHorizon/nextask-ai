@@ -4,14 +4,13 @@ Replaces Firestore for local/demo mode. All state lives here.
 In production this would be backed by Cloud Firestore.
 """
 
-from datetime import datetime, timedelta
-from typing import List, Dict
 import uuid
+from datetime import datetime, timedelta
 
 # --------------------------------------------------------------------------- #
 # Task Store
 # --------------------------------------------------------------------------- #
-_tasks: Dict[str, Dict] = {
+_tasks: dict[str, dict] = {
     "task-1": {
         "id": "task-1",
         "title": "Q3 Financial Analysis",
@@ -136,7 +135,7 @@ def _get_event_time(hour: int, minute: int, day_offset: int = 0) -> datetime:
     return target
 
 
-_calendar_events: List[Dict] = [
+_calendar_events: list[dict] = [
     {
         "id": "cal-1",
         "title": "Engineering Standup",
@@ -163,7 +162,7 @@ _calendar_events: List[Dict] = [
 # --------------------------------------------------------------------------- #
 # Goal Store
 # --------------------------------------------------------------------------- #
-_goals: Dict[str, Dict] = {
+_goals: dict[str, dict] = {
     "goal-1": {
         "id": "goal-1",
         "title": "Complete Project Thesis",
@@ -193,23 +192,23 @@ _goals: Dict[str, Dict] = {
 # --------------------------------------------------------------------------- #
 # Proactive Alerts Store
 # --------------------------------------------------------------------------- #
-_alerts: Dict[str, Dict] = {}
+_alerts: dict[str, dict] = {}
 
 # --------------------------------------------------------------------------- #
 # Chat History Store (per session)
 # --------------------------------------------------------------------------- #
-_chat_history: List[Dict] = []
+_chat_history: list[dict] = []
 
 # Agent Cache
-_last_morning_brief: Dict | None = None
-_last_triage_result: Dict | None = None
+_last_morning_brief: dict | None = None
+_last_triage_result: dict | None = None
 
 # Gmail OAuth CSRF state
 _gmail_auth_state: str | None = None
 _gmail_code_verifier: str | None = None
 
 # Gmail OAuth Credentials Store
-_gmail_credentials: Dict = {
+_gmail_credentials: dict = {
     "access_token": None,
     "refresh_token": None,
     "expires_at": None,
@@ -219,7 +218,7 @@ _gmail_credentials: Dict = {
 _gmail_authenticated: bool = False
 
 # Agent Status Tracker
-_agent_status: Dict[str, Dict] = {
+_agent_status: dict[str, dict] = {
     "sentinel": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
     "triage": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
     "brief": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
@@ -227,7 +226,7 @@ _agent_status: Dict[str, Dict] = {
 }
 
 # Activity log for real-time agent activity stream
-_activity_log: List[Dict] = [
+_activity_log: list[dict] = [
     {
         "id": "act-1",
         "timestamp": (datetime.now() - timedelta(seconds=30)).isoformat(),
@@ -249,17 +248,17 @@ _activity_log: List[Dict] = [
 ]
 
 # Meeting prep materials keyed by calendar event id
-_prep_materials: Dict[str, List[Dict]] = {}
+_prep_materials: dict[str, list[dict]] = {}
 
 
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
-def get_all_tasks() -> List[Dict]:
+def get_all_tasks() -> list[dict]:
     return list(_tasks.values())
 
 
-def get_task(task_id: str) -> Dict | None:
+def get_task(task_id: str) -> dict | None:
     return _tasks.get(task_id)
 
 
@@ -270,7 +269,7 @@ def create_task(
     estimated_hours: float,
     priority: str,
     actual_hours_spent: float | None = None,
-) -> Dict:
+) -> dict:
     task_id = f"task-{uuid.uuid4().hex[:8]}"
     deadline_dt = datetime.now() + timedelta(days=1)
     task = {
@@ -289,35 +288,34 @@ def create_task(
     return task
 
 
-def update_task(task_id: str, updates: Dict) -> Dict | None:
+def update_task(task_id: str, updates: dict) -> dict | None:
     if task_id in _tasks:
         # If task is being marked completed, auto-impute actual_hours_spent if missing
-        if updates.get("completed") is True and not _tasks[task_id].get(
-            "completed", False
+        if (
+            updates.get("completed") is True
+            and not _tasks[task_id].get("completed", False)
+            and "actual_hours_spent" not in updates
+            and _tasks[task_id].get("actual_hours_spent") is None
         ):
-            if (
-                "actual_hours_spent" not in updates
-                and _tasks[task_id].get("actual_hours_spent") is None
-            ):
-                import random
+            import random
 
-                est = _tasks[task_id].get("estimated_hours", 2.0)
-                # Deterministic random based on task title to keep tests repeatable
-                title = _tasks[task_id].get("title", "")
-                seed_val = sum(ord(c) for c in title)
-                random.seed(seed_val)
-                factor = random.uniform(0.8, 1.4)
-                updates["actual_hours_spent"] = round(est * factor, 2)
+            est = _tasks[task_id].get("estimated_hours", 2.0)
+            # Deterministic random based on task title to keep tests repeatable
+            title = _tasks[task_id].get("title", "")
+            seed_val = sum(ord(c) for c in title)
+            random.seed(seed_val)
+            factor = random.uniform(0.8, 1.4)
+            updates["actual_hours_spent"] = round(est * factor, 2)
         _tasks[task_id].update(updates)
         return _tasks[task_id]
     return None
 
 
-def get_all_goals() -> List[Dict]:
+def get_all_goals() -> list[dict]:
     return list(_goals.values())
 
 
-def update_goal_progress(goal_id: str, delta: int) -> Dict | None:
+def update_goal_progress(goal_id: str, delta: int) -> dict | None:
     if goal_id in _goals:
         _goals[goal_id]["progress"] = min(100, _goals[goal_id]["progress"] + delta)
         _goals[goal_id]["last_logged"] = datetime.now().isoformat()
@@ -326,18 +324,18 @@ def update_goal_progress(goal_id: str, delta: int) -> Dict | None:
     return None
 
 
-def get_calendar_events() -> List[Dict]:
+def get_calendar_events() -> list[dict]:
     return _calendar_events
 
 
-def get_flexible_events() -> List[Dict]:
+def get_flexible_events() -> list[dict]:
     return [e for e in _calendar_events if e.get("is_flexible")]
 
 
 _alerts_dismissed = set()
 
 
-def get_all_alerts() -> List[Dict]:
+def get_all_alerts() -> list[dict]:
     # Dynamic Sentinel alerts derived from tasks
     tasks = get_all_tasks()
     risks = []
@@ -348,7 +346,7 @@ def get_all_alerts() -> List[Dict]:
         try:
             deadline_dt = datetime.fromisoformat(t["deadline"])
             hours_until_due = (deadline_dt - datetime.now()).total_seconds() / 3600.0
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             hours_until_due = 0
 
         # Overdue tasks
@@ -401,19 +399,18 @@ def get_all_alerts() -> List[Dict]:
     return combined
 
 
-def add_alert(alert: Dict) -> Dict:
+def add_alert(alert: dict) -> dict:
     _alerts[alert["id"]] = alert
     return alert
 
 
 def dismiss_alert(alert_id: str) -> bool:
     _alerts_dismissed.add(alert_id)
-    if alert_id in _alerts:
-        del _alerts[alert_id]
+    _alerts.pop(alert_id, None)
     return True
 
 
-def get_chat_history() -> List[Dict]:
+def get_chat_history() -> list[dict]:
     return _chat_history
 
 
@@ -425,7 +422,7 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
     """Compute rough free hours between now and a deadline."""
     try:
         deadline = datetime.fromisoformat(deadline_iso)
-    except Exception:
+    except (TypeError, ValueError):
         return 8.0  # fallback
     now = datetime.now()
     if deadline <= now:
@@ -439,7 +436,7 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
             ev_end = datetime.fromisoformat(ev["end"])
             if now <= ev_start <= deadline:
                 busy_hours += (ev_end - ev_start).total_seconds() / 3600
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             pass
     # Deduct non-working hours (assume 8 working hours per day)
     working_days = total_hours / 24
@@ -447,32 +444,31 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
     return max(0.0, available)
 
 
-def get_morning_brief() -> Dict | None:
+def get_morning_brief() -> dict | None:
     return _last_morning_brief
 
 
-def set_morning_brief(brief: Dict):
+def set_morning_brief(brief: dict):
     global _last_morning_brief
     _last_morning_brief = brief
 
 
-def get_triage_result() -> Dict | None:
+def get_triage_result() -> dict | None:
     return _last_triage_result
 
 
-def set_triage_result(result: Dict):
+def set_triage_result(result: dict):
     global _last_triage_result
     _last_triage_result = result
 
 
-def get_gmail_credentials() -> Dict:
+def get_gmail_credentials() -> dict:
     return _gmail_credentials
 
 
 def set_gmail_credentials(
     access_token: str | None, refresh_token: str | None, expires_in: int | None
 ):
-    global _gmail_credentials
     expires_at_ts = None
     if expires_in:
         expires_at_ts = (datetime.now() + timedelta(seconds=expires_in)).isoformat()
@@ -528,7 +524,7 @@ def update_agent_status(agent: str, last_result: str = "", status: str = "active
             _agent_status[agent]["last_result"] = last_result
 
 
-def get_prep_materials(event_id: str) -> List[Dict]:
+def get_prep_materials(event_id: str) -> list[dict]:
     materials = _prep_materials.get(event_id)
     if materials:
         return materials
@@ -587,7 +583,7 @@ def append_activity(icon: str, text: str):
     _activity_log[:] = _activity_log[:50]
 
 
-def get_activity_log() -> List[Dict]:
+def get_activity_log() -> list[dict]:
     return _activity_log
 
 
@@ -608,7 +604,7 @@ def compute_streak() -> dict:
     return {"streak_days": max_streak, "category": category}
 
 
-def get_agent_status() -> Dict:
+def get_agent_status() -> dict:
     """Return a snapshot of all agent statuses."""
     return {
         k: {**v, "last_run_display": _format_ago(v["last_run"])}
@@ -628,7 +624,7 @@ def _format_ago(iso: str | None) -> str:
         if secs < 3600:
             return f"{secs // 60}m ago"
         return f"{secs // 3600}h ago"
-    except Exception:
+    except (TypeError, ValueError):
         return "unknown"
 
 
@@ -659,7 +655,7 @@ def build_full_project_context() -> str:
                 start_dt = datetime.fromisoformat(e["start"])
                 end_dt = datetime.fromisoformat(e["end"])
                 time_str = f"{start_dt.strftime('%b %d, %I:%M %p')} - {end_dt.strftime('%I:%M %p')}"
-            except Exception:
+            except (KeyError, TypeError, ValueError):
                 time_str = f"{e['start']} to {e['end']}"
             flex_str = "Flexible" if e.get("is_flexible") else "Fixed"
             event_lines.append(f"- {e['title']} ({time_str}, {flex_str})")
@@ -689,7 +685,7 @@ def build_full_project_context() -> str:
             from agents.inbox_triage import SIMULATED_EMAILS
 
             emails = SIMULATED_EMAILS
-        except Exception:
+        except ImportError:
             emails = []
 
         email_lines = []
@@ -730,5 +726,5 @@ def build_full_project_context() -> str:
             f"INBOX TRIAGE SUMMARY:\n{triage_str.strip()}\n\n"
             f"DAILY BRIEFING:\n{brief_str}"
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return f"Productivity context unavailable: {e}"

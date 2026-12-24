@@ -1,13 +1,14 @@
-import os
 import html
+import os
 import secrets
 from datetime import datetime
-from fastapi import FastAPI, HTTPException, Depends, Request, WebSocket
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+
 from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
+from pydantic import BaseModel
 
 # Load environment variables from .env file
 load_dotenv()
@@ -52,7 +53,6 @@ def is_query_off_topic_local(message: str) -> bool:
         "sync",
         "thesis",
         "python",
-        "schedule",
         "reschedule",
         "focus block",
     }
@@ -113,15 +113,12 @@ def is_query_off_topic_local(message: str) -> bool:
     has_gk = any(p in msg for p in gk_patterns)
 
     # If it contains off-topic keywords or general-knowledge patterns, and doesn't clearly contain on-topic keywords, mark it off-topic
-    if (has_off_topic or has_gk) and not has_on_topic:
-        return True
-
-    return False
+    return (has_off_topic or has_gk) and not has_on_topic
 
 
-from slowapi import Limiter, _rate_limit_exceeded_handler  # noqa: E402
-from slowapi.util import get_remote_address  # noqa: E402
-from slowapi.errors import RateLimitExceeded  # noqa: E402
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 # Initialize rate limiter
 limiter = Limiter(key_func=get_remote_address)
@@ -201,15 +198,15 @@ def get_gemini_client():
         return None
     try:
         return genai.Client(api_key=api_key)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"Error initializing Gemini Client: {e}")
         return None
 
 
 # Import store, agents, and voice handler after app configuration
-import store  # noqa: E402
-from agents import deadline_sentinel, inbox_triage, morning_brief  # noqa: E402
-from voice import live_api_handler  # noqa: E402
+import store
+from agents import deadline_sentinel, inbox_triage, morning_brief
+from voice import live_api_handler
 
 
 @app.get("/health")
@@ -451,7 +448,7 @@ def _build_project_context() -> str:
     base_context = store.build_full_project_context()
 
     try:
-        from agents.analytics import VarianceAnalyzer, ProductivityTrendDetector
+        from agents.analytics import ProductivityTrendDetector, VarianceAnalyzer
 
         all_tasks = store.get_all_tasks()
 
@@ -476,7 +473,7 @@ def _build_project_context() -> str:
             f"- Peak Productivity Day of the Week: {peak_day}\n"
         )
         return base_context + analytics_context
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         return base_context + f"\n\nAnalytics context unavailable: {e}"
 
 
@@ -565,7 +562,7 @@ async def chat_proxy(
         deadline_sentinel.run_sentinel(store)
 
         return {"response": response_text, "demo": False}
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         err_msg = str(e)
         is_fallback_case = (
             "429" in err_msg
@@ -597,13 +594,14 @@ async def chat_proxy(
 
                 matching_email = None
                 for e in SIMULATED_EMAILS:
-                    if "sarah" in user_input and "sarah" in e["from"].lower():
-                        matching_email = e
-                        break
-                    elif "latency" in user_input and "latency" in e["subject"].lower():
-                        matching_email = e
-                        break
-                    elif "report" in user_input and "report" in e["subject"].lower():
+                    if (
+                        "sarah" in user_input
+                        and "sarah" in e["from"].lower()
+                        or "latency" in user_input
+                        and "latency" in e["subject"].lower()
+                        or "report" in user_input
+                        and "report" in e["subject"].lower()
+                    ):
                         matching_email = e
                         break
 
@@ -727,7 +725,7 @@ async def chat_proxy(
             return {"response": fallback_text, "demo": True}
 
         # Clean up last user message if API failed, or log it
-        raise HTTPException(status_code=500, detail=f"Gemini API Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Gemini API Error: {e!s}")
 
 
 # --------------------------------------------------------------------------- #
@@ -809,8 +807,8 @@ def gmail_callback(code: str = "", state: str = "", error: str = ""):
             url=f"{frontend_url}?gmail=connected",
             status_code=303,
         )
-    except Exception as e:
-        return {"status": "error", "detail": f"Token exchange failed: {str(e)}"}
+    except Exception as e:  # noqa: BLE001
+        return {"status": "error", "detail": f"Token exchange failed: {e!s}"}
 
 
 @app.get("/api/gmail/status")
@@ -837,9 +835,10 @@ def logout_gmail():
 @app.get("/api/agents/inbox/emails")
 def get_inbox_emails():
     """Return email list — real Gmail if authenticated, simulated fallback."""
+    from datetime import datetime as _dt
+
     import gmail_service as gs
     from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage
-    from datetime import datetime as _dt
 
     # Try real Gmail first
     real_emails = gs.fetch_real_emails(store)
@@ -860,7 +859,7 @@ def get_inbox_emails():
                     time_str = f"{total_secs // 3600}h ago"
                 else:
                     time_str = f"{delta.days}d ago"
-            except Exception:
+            except (KeyError, TypeError, ValueError):
                 time_str = "recently"
 
             body = email.get("body", "")
@@ -894,7 +893,7 @@ def get_inbox_emails():
                 time_str = f"{total_secs // 3600}h ago"
             else:
                 time_str = f"{delta.days}d ago"
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             time_str = "recently"
 
         commitment = next(
@@ -956,9 +955,9 @@ def trigger_inbox_triage(request: Request, client=Depends(get_gemini_client)):
             f"Inbox triage complete ({source}) · {result.get('action_items_found', 0)} action items",
         )
         return result
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         store.update_agent_status("triage", f"Error: {str(e)[:80]}", "error")
-        raise HTTPException(status_code=500, detail=f"Inbox Triage Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Inbox Triage Error: {e!s}")
 
 
 def _get_or_generate_brief(client):
@@ -1010,9 +1009,9 @@ def trigger_morning_brief(request: Request, client=Depends(get_gemini_client)):
             f"Brief composed from {result.get('metrics', {}).get('total_tasks', 0)} signals",
         )
         return result
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         store.update_agent_status("brief", f"Error: {str(e)[:80]}", "error")
-        raise HTTPException(status_code=500, detail=f"Morning Brief Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Morning Brief Error: {e!s}")
 
 
 @app.get("/api/agents/status")
@@ -1066,6 +1065,6 @@ async def voice_websocket(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.getenv("PORT", 8000))
+    port = int(os.getenv("PORT", "8000"))
     host = os.getenv("HOST", "0.0.0.0")
     uvicorn.run("main:app", host=host, port=port, reload=True)

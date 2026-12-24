@@ -5,12 +5,13 @@ Full test coverage using FastAPI's TestClient (synchronous)
 
 import os
 import sys
+
 from fastapi.testclient import TestClient
 
 # Ensure backend is importable when running from repo root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from main import app  # noqa: E402 (imported after sys.path modification)
+from main import app
 
 client = TestClient(app)
 
@@ -237,8 +238,9 @@ def test_chat_history_formatting_and_alternation():
     roles (user/model), merges consecutive roles, and starts with 'user'.
     """
     from unittest.mock import MagicMock
-    import store
+
     import main
+    import store
     from main import app, get_gemini_client
 
     # 1. Clear chat history and set up custom sequence
@@ -322,7 +324,7 @@ def test_agents_status_endpoint():
     assert "brief" in status
     assert "voice" in status
     # Each agent entry should have required fields
-    for agent_key, agent_data in status.items():
+    for agent_data in status.values():
         assert "status" in agent_data
         assert "last_result" in agent_data
         assert "last_run_display" in agent_data
@@ -335,8 +337,9 @@ def test_chat_off_topic_decline():
     is made with instructions detailing off-topic limits.
     """
     from unittest.mock import MagicMock
-    import store
+
     import main
+    import store
     from main import app, get_gemini_client
 
     store._chat_history.clear()
@@ -373,8 +376,9 @@ def test_chat_project_context_injected():
     injected into the system instructions for generate_content.
     """
     from unittest.mock import MagicMock
-    import store
+
     import main
+    import store
     from main import app, get_gemini_client
 
     store._chat_history.clear()
@@ -414,8 +418,9 @@ def test_local_fallback_off_topic_decline():
     and refuses them, rather than returning the general offline message.
     """
     from unittest.mock import MagicMock
-    import store
+
     import main
+    import store
     from main import app, get_gemini_client
 
     store._chat_history.clear()
