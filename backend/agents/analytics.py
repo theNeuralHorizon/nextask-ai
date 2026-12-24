@@ -5,10 +5,10 @@ using only Python standard library to ensure seamless CI/CD execution.
 """
 
 import html
-import uuid
 import statistics
+import uuid
 from datetime import datetime, timedelta
-from typing import List, Dict, Any
+from typing import Any
 
 
 class TaskSanitizer:
@@ -59,9 +59,8 @@ class TaskSanitizer:
                     val = float(match.group())
                     if 0.1 <= val <= 100.0:
                         return round(val, 2)
-            except Exception:
-                # Fallback to heuristics silently
-                pass
+            except Exception as e:  # noqa: BLE001
+                print(f"Effort estimate failed, using heuristics: {e}")
 
         # Heuristic keyword matching
         if "report" in title_lower or "analysis" in title_lower:
@@ -100,8 +99,8 @@ class TaskSanitizer:
 
     @classmethod
     def sanitize_and_impute(
-        cls, task_data: Dict[str, Any], gemini_client: Any = None
-    ) -> Dict[str, Any]:
+        cls, task_data: dict[str, Any], gemini_client: Any = None
+    ) -> dict[str, Any]:
         """
         Sanitize strings and impute missing estimated hours or priorities.
         Returns cleaned task data and data quality warnings.
@@ -124,7 +123,7 @@ class TaskSanitizer:
                 deadline_dt = datetime.fromisoformat(deadline_iso)
                 if deadline_dt < datetime.now():
                     warnings.append("Warning: Deadline is in the past.")
-            except Exception:
+            except (TypeError, ValueError):
                 pass
 
         if len(title) < 5:
@@ -148,7 +147,7 @@ class VarianceAnalyzer:
     """
 
     @classmethod
-    def analyze_variance(cls, tasks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def analyze_variance(cls, tasks: list[dict[str, Any]]) -> dict[str, Any]:
         """
         Analyze completed tasks to evaluate variance between estimated vs actual hours.
         """
@@ -283,8 +282,8 @@ class ProductivityTrendDetector:
 
     @classmethod
     def detect_trends_and_anomalies(
-        cls, tasks: List[Dict[str, Any]], store_module: Any = None
-    ) -> Dict[str, Any]:
+        cls, tasks: list[dict[str, Any]], store_module: Any = None
+    ) -> dict[str, Any]:
         """
         Analyze daily completion rates over the last 14 days and flag anomalies.
         """
@@ -305,7 +304,7 @@ class ProductivityTrendDetector:
                 comp_date = datetime.fromisoformat(completed_time_iso).date()
                 if comp_date in daily_completions:
                     daily_completions[comp_date] += 1
-            except Exception:
+            except (TypeError, ValueError):
                 pass
 
         completion_counts = [

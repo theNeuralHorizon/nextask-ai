@@ -9,15 +9,14 @@ In production this runs as a Cloud Tasks-triggered Cloud Run endpoint.
 
 import uuid
 from datetime import datetime
-from typing import List, Dict
 
 
-def analyse_risks(tasks: List[Dict], calendar_free_fn) -> List[Dict]:
+def analyse_risks(tasks: list[dict], calendar_free_fn) -> list[dict]:
     """
     Given a list of tasks, compute effort-vs-time for each one.
     Returns a list of high-risk alert dicts ready to store.
     """
-    alerts: List[Dict] = []
+    alerts: list[dict] = []
 
     for task in tasks:
         if task.get("completed"):
@@ -50,7 +49,7 @@ def analyse_risks(tasks: List[Dict], calendar_free_fn) -> List[Dict]:
         try:
             dl_dt = datetime.fromisoformat(deadline_iso)
             dl_label = dl_dt.strftime("%A, %b %d at %I:%M %p")
-        except Exception:
+        except (TypeError, ValueError):
             dl_label = task.get("deadline_label", "soon")
 
         alerts.append(
@@ -75,7 +74,7 @@ def analyse_risks(tasks: List[Dict], calendar_free_fn) -> List[Dict]:
     return alerts
 
 
-def run_sentinel(store_module) -> List[Dict]:
+def run_sentinel(store_module) -> list[dict]:
     """
     Entry point called by the backend scheduler or on task creation.
     Returns newly created alerts (already added to store).

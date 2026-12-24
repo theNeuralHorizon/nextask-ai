@@ -113,12 +113,11 @@ EMAILS:
             raw = response.text.strip()
             if raw.startswith("```"):
                 raw = raw.split("```")[1]
-                if raw.startswith("json"):
-                    raw = raw[4:]
+                raw = raw.removeprefix("json")
 
             extracted_tasks = json.loads(raw.strip())
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"Gemini triage error, falling back to mock: {e}")
             extracted_tasks = _mock_triage()
     else:

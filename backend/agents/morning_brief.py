@@ -24,7 +24,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
     all_alerts = store.get_all_alerts()
 
     # Calculate variance and trend analytics
-    from agents.analytics import VarianceAnalyzer, ProductivityTrendDetector
+    from agents.analytics import ProductivityTrendDetector, VarianceAnalyzer
 
     variance_data = VarianceAnalyzer.analyze_variance(all_tasks)
     trend_data = ProductivityTrendDetector.detect_trends_and_anomalies(all_tasks, store)
@@ -104,7 +104,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
                 gemini_client, brief_data, at_risk_tasks, low_progress_goals
             )
             brief_data["mode"] = "gemini"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"Morning Brief: Gemini narrative failed, using mock: {e}")
             brief_data["narrative"] = _mock_narrative(brief_data)
             brief_data["mode"] = "mock-fallback"
@@ -201,7 +201,7 @@ def _mock_narrative(brief_data: dict) -> str:
         try:
             deadline_dt = datetime.fromisoformat(t["deadline"])
             hours_until_due = (deadline_dt - datetime.now()).total_seconds() / 3600.0
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             hours_until_due = 0
 
         if hours_until_due < 0:

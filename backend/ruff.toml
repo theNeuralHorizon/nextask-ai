@@ -1,0 +1,3 @@
+# FastAPI declares dependencies as call defaults, so Depends() is not a bug here.
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
