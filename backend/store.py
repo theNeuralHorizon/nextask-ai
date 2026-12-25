@@ -2,10 +2,18 @@
 NexTask In-Memory Data Store
 Replaces Firestore for local/demo mode. All state lives here.
 In production this would be backed by Cloud Firestore.
+
+Every visitor gets their own copy of the demo data below. Functions in this module
+read and write only the session chosen by use_session() for the current request.
 """
 
+import re
 import uuid
+from collections import OrderedDict
+from contextvars import ContextVar
+from copy import deepcopy
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 # --------------------------------------------------------------------------- #
 # Task Store
@@ -189,34 +197,6 @@ _goals: dict[str, dict] = {
     },
 }
 
-# --------------------------------------------------------------------------- #
-# Proactive Alerts Store
-# --------------------------------------------------------------------------- #
-_alerts: dict[str, dict] = {}
-
-# --------------------------------------------------------------------------- #
-# Chat History Store (per session)
-# --------------------------------------------------------------------------- #
-_chat_history: list[dict] = []
-
-# Agent Cache
-_last_morning_brief: dict | None = None
-_last_triage_result: dict | None = None
-
-# Gmail OAuth CSRF state
-_gmail_auth_state: str | None = None
-_gmail_code_verifier: str | None = None
-
-# Gmail OAuth Credentials Store
-_gmail_credentials: dict = {
-    "access_token": None,
-    "refresh_token": None,
-    "expires_at": None,
-}
-
-# Gmail auth mode tracking (True = real Gmail, False = simulated/demo)
-_gmail_authenticated: bool = False
-
 # Agent Status Tracker
 _agent_status: dict[str, dict] = {
     "sentinel": {"status": "idle", "last_run": None, "last_result": "Not yet run"},
@@ -247,19 +227,83 @@ _activity_log: list[dict] = [
     },
 ]
 
-# Meeting prep materials keyed by calendar event id
-_prep_materials: dict[str, list[dict]] = {}
+
+# --------------------------------------------------------------------------- #
+# Visitor Sessions
+# --------------------------------------------------------------------------- #
+# Sessions live in memory, so the least recently used is dropped when this is full.
+MAX_SESSIONS = 1000
+
+# Whoever knows a session id can read that session, so short ones are refused.
+_SESSION_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def _new_session() -> SimpleNamespace:
+    return SimpleNamespace(
+        tasks=deepcopy(_tasks),
+        calendar_events=deepcopy(_calendar_events),
+        goals=deepcopy(_goals),
+        agent_status=deepcopy(_agent_status),
+        activity_log=deepcopy(_activity_log),
+        alerts={},
+        alerts_dismissed=set(),
+        chat_history=[],
+        prep_materials={},
+        last_morning_brief=None,
+        last_triage_result=None,
+        user_api_key=None,
+        gmail_auth_state=None,
+        gmail_code_verifier=None,
+        gmail_credentials=_empty_gmail_credentials(),
+        gmail_authenticated=False,
+    )
+
+
+def _empty_gmail_credentials() -> dict:
+    return {"access_token": None, "refresh_token": None, "expires_at": None}
+
+
+_sessions: OrderedDict[str, SimpleNamespace] = OrderedDict()
+_current_session: ContextVar[SimpleNamespace] = ContextVar("current_session")
+
+
+def use_session(session_id: str | None):
+    """Select the visitor's session for the current request.
+
+    Without a valid id the visitor gets fresh demo data that is not kept.
+    """
+    if not session_id or not _SESSION_ID.fullmatch(session_id):
+        _current_session.set(_new_session())
+        return
+    session = _sessions.get(session_id) or _new_session()
+    _sessions[session_id] = session
+    _sessions.move_to_end(session_id)
+    while len(_sessions) > MAX_SESSIONS:
+        _sessions.popitem(last=False)
+    _current_session.set(session)
+
+
+def _session() -> SimpleNamespace:
+    return _current_session.get()
 
 
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
+def get_user_api_key() -> str | None:
+    return _session().user_api_key
+
+
+def set_user_api_key(api_key: str):
+    _session().user_api_key = api_key
+
+
 def get_all_tasks() -> list[dict]:
-    return list(_tasks.values())
+    return list(_session().tasks.values())
 
 
 def get_task(task_id: str) -> dict | None:
-    return _tasks.get(task_id)
+    return _session().tasks.get(task_id)
 
 
 def create_task(
@@ -284,55 +328,54 @@ def create_task(
         "completed": False,
         "created_at": datetime.now().isoformat(),
     }
-    _tasks[task_id] = task
+    _session().tasks[task_id] = task
     return task
 
 
 def update_task(task_id: str, updates: dict) -> dict | None:
-    if task_id in _tasks:
+    if task_id in _session().tasks:
         # If task is being marked completed, auto-impute actual_hours_spent if missing
         if (
             updates.get("completed") is True
-            and not _tasks[task_id].get("completed", False)
+            and not _session().tasks[task_id].get("completed", False)
             and "actual_hours_spent" not in updates
-            and _tasks[task_id].get("actual_hours_spent") is None
+            and _session().tasks[task_id].get("actual_hours_spent") is None
         ):
             import random
 
-            est = _tasks[task_id].get("estimated_hours", 2.0)
+            est = _session().tasks[task_id].get("estimated_hours", 2.0)
             # Deterministic random based on task title to keep tests repeatable
-            title = _tasks[task_id].get("title", "")
+            title = _session().tasks[task_id].get("title", "")
             seed_val = sum(ord(c) for c in title)
             random.seed(seed_val)
             factor = random.uniform(0.8, 1.4)
             updates["actual_hours_spent"] = round(est * factor, 2)
-        _tasks[task_id].update(updates)
-        return _tasks[task_id]
+        _session().tasks[task_id].update(updates)
+        return _session().tasks[task_id]
     return None
 
 
 def get_all_goals() -> list[dict]:
-    return list(_goals.values())
+    return list(_session().goals.values())
 
 
 def update_goal_progress(goal_id: str, delta: int) -> dict | None:
-    if goal_id in _goals:
-        _goals[goal_id]["progress"] = min(100, _goals[goal_id]["progress"] + delta)
-        _goals[goal_id]["last_logged"] = datetime.now().isoformat()
-        _goals[goal_id]["streak_days"] += 1
-        return _goals[goal_id]
+    if goal_id in _session().goals:
+        _session().goals[goal_id]["progress"] = min(
+            100, _session().goals[goal_id]["progress"] + delta
+        )
+        _session().goals[goal_id]["last_logged"] = datetime.now().isoformat()
+        _session().goals[goal_id]["streak_days"] += 1
+        return _session().goals[goal_id]
     return None
 
 
 def get_calendar_events() -> list[dict]:
-    return _calendar_events
+    return _session().calendar_events
 
 
 def get_flexible_events() -> list[dict]:
-    return [e for e in _calendar_events if e.get("is_flexible")]
-
-
-_alerts_dismissed = set()
+    return [e for e in _session().calendar_events if e.get("is_flexible")]
 
 
 def get_all_alerts() -> list[dict]:
@@ -353,7 +396,7 @@ def get_all_alerts() -> list[dict]:
         if hours_until_due < 0:
             hours_late = abs(int(hours_until_due))
             alert_id = f"risk-{t['id']}"
-            if alert_id not in _alerts_dismissed:
+            if alert_id not in _session().alerts_dismissed:
                 risks.append(
                     {
                         "id": alert_id,
@@ -368,7 +411,7 @@ def get_all_alerts() -> list[dict]:
         elif 0 <= hours_until_due < 24 and t.get("estimated_hours", 2) >= 3:
             hours_rem = int(hours_until_due)
             alert_id = f"risk-effort-{t['id']}"
-            if alert_id not in _alerts_dismissed:
+            if alert_id not in _session().alerts_dismissed:
                 risks.append(
                     {
                         "id": alert_id,
@@ -380,10 +423,10 @@ def get_all_alerts() -> list[dict]:
                     }
                 )
 
-    # Combine computed task risks with static alerts in _alerts (filter out dismissed ones)
+    # Combine computed task risks with static alerts in _session().alerts (filter out dismissed ones)
     combined = list(risks)
-    for alert_id, alert in _alerts.items():
-        if alert_id not in _alerts_dismissed:
+    for alert_id, alert in _session().alerts.items():
+        if alert_id not in _session().alerts_dismissed:
             combined.append(alert)
 
     # Sort: critical first, then warning, then others
@@ -400,22 +443,22 @@ def get_all_alerts() -> list[dict]:
 
 
 def add_alert(alert: dict) -> dict:
-    _alerts[alert["id"]] = alert
+    _session().alerts[alert["id"]] = alert
     return alert
 
 
 def dismiss_alert(alert_id: str) -> bool:
-    _alerts_dismissed.add(alert_id)
-    _alerts.pop(alert_id, None)
+    _session().alerts_dismissed.add(alert_id)
+    _session().alerts.pop(alert_id, None)
     return True
 
 
 def get_chat_history() -> list[dict]:
-    return _chat_history
+    return _session().chat_history
 
 
 def append_chat(role: str, content: str):
-    _chat_history.append({"role": role, "content": content})
+    _session().chat_history.append({"role": role, "content": content})
 
 
 def calculate_free_hours_before(deadline_iso: str) -> float:
@@ -430,7 +473,7 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
     total_hours = (deadline - now).total_seconds() / 3600
     # Subtract blocked calendar time
     busy_hours = 0.0
-    for ev in _calendar_events:
+    for ev in _session().calendar_events:
         try:
             ev_start = datetime.fromisoformat(ev["start"])
             ev_end = datetime.fromisoformat(ev["end"])
@@ -445,25 +488,23 @@ def calculate_free_hours_before(deadline_iso: str) -> float:
 
 
 def get_morning_brief() -> dict | None:
-    return _last_morning_brief
+    return _session().last_morning_brief
 
 
 def set_morning_brief(brief: dict):
-    global _last_morning_brief
-    _last_morning_brief = brief
+    _session().last_morning_brief = brief
 
 
 def get_triage_result() -> dict | None:
-    return _last_triage_result
+    return _session().last_triage_result
 
 
 def set_triage_result(result: dict):
-    global _last_triage_result
-    _last_triage_result = result
+    _session().last_triage_result = result
 
 
 def get_gmail_credentials() -> dict:
-    return _gmail_credentials
+    return _session().gmail_credentials
 
 
 def set_gmail_credentials(
@@ -472,65 +513,57 @@ def set_gmail_credentials(
     expires_at_ts = None
     if expires_in:
         expires_at_ts = (datetime.now() + timedelta(seconds=expires_in)).isoformat()
-    _gmail_credentials["access_token"] = access_token
+    _session().gmail_credentials["access_token"] = access_token
     if refresh_token:
-        _gmail_credentials["refresh_token"] = refresh_token
+        _session().gmail_credentials["refresh_token"] = refresh_token
     if expires_at_ts:
-        _gmail_credentials["expires_at"] = expires_at_ts
+        _session().gmail_credentials["expires_at"] = expires_at_ts
 
 
 def clear_gmail_credentials():
-    global _gmail_credentials
-    _gmail_credentials = {
-        "access_token": None,
-        "refresh_token": None,
-        "expires_at": None,
-    }
+    _session().gmail_credentials = _empty_gmail_credentials()
 
 
 def set_gmail_auth_mode(authenticated: bool):
-    global _gmail_authenticated
-    _gmail_authenticated = authenticated
+    _session().gmail_authenticated = authenticated
 
 
 def is_gmail_authenticated() -> bool:
-    return _gmail_authenticated
+    return _session().gmail_authenticated
 
 
 def set_gmail_auth_state(state: str | None):
-    global _gmail_auth_state
-    _gmail_auth_state = state
+    _session().gmail_auth_state = state
 
 
 def get_gmail_auth_state() -> str | None:
-    return _gmail_auth_state
+    return _session().gmail_auth_state
 
 
 def set_gmail_code_verifier(verifier: str | None):
-    global _gmail_code_verifier
-    _gmail_code_verifier = verifier
+    _session().gmail_code_verifier = verifier
 
 
 def get_gmail_code_verifier() -> str | None:
-    return _gmail_code_verifier
+    return _session().gmail_code_verifier
 
 
 def update_agent_status(agent: str, last_result: str = "", status: str = "active"):
     """Update the running status of a named background agent."""
-    if agent in _agent_status:
-        _agent_status[agent]["status"] = status
-        _agent_status[agent]["last_run"] = datetime.now().isoformat()
+    if agent in _session().agent_status:
+        _session().agent_status[agent]["status"] = status
+        _session().agent_status[agent]["last_run"] = datetime.now().isoformat()
         if last_result:
-            _agent_status[agent]["last_result"] = last_result
+            _session().agent_status[agent]["last_result"] = last_result
 
 
 def get_prep_materials(event_id: str) -> list[dict]:
-    materials = _prep_materials.get(event_id)
+    materials = _session().prep_materials.get(event_id)
     if materials:
         return materials
     # Auto-generate prep materials from calendar event context
     event = None
-    for e in _calendar_events:
+    for e in _session().calendar_events:
         if e["id"] == event_id:
             event = e
             break
@@ -568,7 +601,7 @@ def get_prep_materials(event_id: str) -> list[dict]:
         materials = [
             {"type": "Summary", "label": f"Prepare notes for {event['title']}"},
         ]
-    _prep_materials[event_id] = materials
+    _session().prep_materials[event_id] = materials
     return materials
 
 
@@ -579,12 +612,12 @@ def append_activity(icon: str, text: str):
         "icon": icon,
         "text": text,
     }
-    _activity_log.insert(0, entry)
-    _activity_log[:] = _activity_log[:50]
+    _session().activity_log.insert(0, entry)
+    _session().activity_log[:] = _session().activity_log[:50]
 
 
 def get_activity_log() -> list[dict]:
-    return _activity_log
+    return _session().activity_log
 
 
 def compute_streak() -> dict:
@@ -608,7 +641,7 @@ def get_agent_status() -> dict:
     """Return a snapshot of all agent statuses."""
     return {
         k: {**v, "last_run_display": _format_ago(v["last_run"])}
-        for k, v in _agent_status.items()
+        for k, v in _session().agent_status.items()
     }
 
 

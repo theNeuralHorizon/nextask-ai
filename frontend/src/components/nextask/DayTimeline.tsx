@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 type Block = {
   id: string;
@@ -62,7 +61,7 @@ export function DayTimeline() {
   useEffect(() => {
     const fetchEvents = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/calendar/events`);
+        const res = await apiFetch("/api/calendar/events");
         if (res.ok) {
           const events = await res.json();
           const mapped: Block[] = events

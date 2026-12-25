@@ -5,6 +5,7 @@ NexTask Analytics & Sanitizer Test Suite
 import os
 import sys
 
+import pytest
 from fastapi.testclient import TestClient
 
 # Ensure backend is importable when running from repo root
@@ -14,7 +15,16 @@ import store
 from agents.analytics import ProductivityTrendDetector, TaskSanitizer, VarianceAnalyzer
 from main import app
 
-client = TestClient(app)
+# These tests also read the store directly, so both sides use one visitor session.
+SESSION_ID = "1" * 64
+
+
+@pytest.fixture(autouse=True)
+def visitor_session():
+    store.use_session(SESSION_ID)
+
+
+client = TestClient(app, headers={"X-Session-Id": SESSION_ID})
 
 
 def test_task_sanitizer_heuristics():
@@ -89,7 +99,8 @@ def test_trend_detector_and_anomaly_alerts():
     from datetime import datetime, timedelta
 
     # Reset store alerts
-    store._alerts.clear()
+    for alert in store.get_all_alerts():
+        store.dismiss_alert(alert["id"])
 
     two_days_ago_iso = (datetime.now() - timedelta(days=2)).isoformat()
 
@@ -249,10 +260,8 @@ def test_task_creation_sanitization_integration():
     }
 
     # Override client API key to trigger active mode without live LLM calls to keep tests reliable
-    import main
-
-    old_key = main._user_api_key
-    main._user_api_key = "AIzaSyTestKey12345"
+    old_key = store.get_user_api_key()
+    store.set_user_api_key("AIzaSyTestKey12345")
 
     try:
         response = client.post("/api/tasks", json=payload)
@@ -264,4 +273,4 @@ def test_task_creation_sanitization_integration():
         assert new_task["estimated_hours"] == 6.0
         assert new_task["priority"] == "critical"
     finally:
-        main._user_api_key = old_key
+        store.set_user_api_key(old_key)

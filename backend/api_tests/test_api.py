@@ -6,14 +6,25 @@ Full test coverage using FastAPI's TestClient (synchronous)
 import os
 import sys
 
+import pytest
 from fastapi.testclient import TestClient
 
 # Ensure backend is importable when running from repo root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import store
 from main import app
 
-client = TestClient(app)
+# These tests also read the store directly, so both sides use one visitor session.
+SESSION_ID = "0" * 64
+
+
+@pytest.fixture(autouse=True)
+def visitor_session():
+    store.use_session(SESSION_ID)
+
+
+client = TestClient(app, headers={"X-Session-Id": SESSION_ID})
 
 
 # ---------------------------------------------------------------------------
@@ -239,12 +250,10 @@ def test_chat_history_formatting_and_alternation():
     """
     from unittest.mock import MagicMock
 
-    import main
-    import store
     from main import app, get_gemini_client
 
     # 1. Clear chat history and set up custom sequence
-    store._chat_history.clear()
+    store.get_chat_history().clear()
 
     # Pre-seed history with: assistant, assistant, user, user, assistant, user
     store.append_chat("assistant", "Welcome 1")
@@ -261,8 +270,8 @@ def test_chat_history_formatting_and_alternation():
 
     # Use FastAPI dependency overrides and set the API key global variable
     app.dependency_overrides[get_gemini_client] = lambda: mock_client
-    old_key = main._user_api_key
-    main._user_api_key = "AIzaSyTestKey12345"
+    old_key = store.get_user_api_key()
+    store.set_user_api_key("AIzaSyTestKey12345")
 
     try:
         response = client.post("/api/chat", json={"message": "Hello 4"})
@@ -292,7 +301,7 @@ def test_chat_history_formatting_and_alternation():
     finally:
         # Clean up overrides and restore globals
         app.dependency_overrides.clear()
-        main._user_api_key = old_key
+        store.set_user_api_key(old_key)
 
 
 def test_inbox_emails_endpoint():
@@ -338,11 +347,9 @@ def test_chat_off_topic_decline():
     """
     from unittest.mock import MagicMock
 
-    import main
-    import store
     from main import app, get_gemini_client
 
-    store._chat_history.clear()
+    store.get_chat_history().clear()
 
     mock_client = MagicMock()
     mock_response = MagicMock()
@@ -351,8 +358,8 @@ def test_chat_off_topic_decline():
 
     # Override client
     app.dependency_overrides[get_gemini_client] = lambda: mock_client
-    old_key = main._user_api_key
-    main._user_api_key = "AIzaSyTestKey12345"
+    old_key = store.get_user_api_key()
+    store.set_user_api_key("AIzaSyTestKey12345")
 
     try:
         response = client.post("/api/chat", json={"message": "tell me a joke"})
@@ -367,7 +374,7 @@ def test_chat_off_topic_decline():
         assert "OFF-TOPIC HANDLING" in system_instruction
     finally:
         app.dependency_overrides.clear()
-        main._user_api_key = old_key
+        store.set_user_api_key(old_key)
 
 
 def test_chat_project_context_injected():
@@ -377,11 +384,9 @@ def test_chat_project_context_injected():
     """
     from unittest.mock import MagicMock
 
-    import main
-    import store
     from main import app, get_gemini_client
 
-    store._chat_history.clear()
+    store.get_chat_history().clear()
 
     mock_client = MagicMock()
     mock_response = MagicMock()
@@ -389,8 +394,8 @@ def test_chat_project_context_injected():
     mock_client.models.generate_content.return_value = mock_response
 
     app.dependency_overrides[get_gemini_client] = lambda: mock_client
-    old_key = main._user_api_key
-    main._user_api_key = "AIzaSyTestKey12345"
+    old_key = store.get_user_api_key()
+    store.set_user_api_key("AIzaSyTestKey12345")
 
     try:
         response = client.post(
@@ -408,7 +413,7 @@ def test_chat_project_context_injected():
         assert "USER GOALS" in system_instruction
     finally:
         app.dependency_overrides.clear()
-        main._user_api_key = old_key
+        store.set_user_api_key(old_key)
 
 
 def test_local_fallback_off_topic_decline():
@@ -419,11 +424,9 @@ def test_local_fallback_off_topic_decline():
     """
     from unittest.mock import MagicMock
 
-    import main
-    import store
     from main import app, get_gemini_client
 
-    store._chat_history.clear()
+    store.get_chat_history().clear()
 
     mock_client = MagicMock()
     # Force generate_content to raise an API offline exception
@@ -432,8 +435,8 @@ def test_local_fallback_off_topic_decline():
     )
 
     app.dependency_overrides[get_gemini_client] = lambda: mock_client
-    old_key = main._user_api_key
-    main._user_api_key = "AIzaSyTestKey12345"
+    old_key = store.get_user_api_key()
+    store.set_user_api_key("AIzaSyTestKey12345")
 
     try:
         # Send an off-topic message under simulated offline state
@@ -455,4 +458,4 @@ def test_local_fallback_off_topic_decline():
         )
     finally:
         app.dependency_overrides.clear()
-        main._user_api_key = old_key
+        store.set_user_api_key(old_key)

@@ -37,7 +37,8 @@ async def handle_voice_websocket(
       - Server sends JSON: {"type": "response", "text": "...", "heard": "..."} with AI reply
       - Server sends JSON: {"type": "error", "text": "..."} on failure
     """
-    await websocket.accept()
+    offered = websocket.scope.get("subprotocols", [])
+    await websocket.accept(subprotocol="nextask" if "nextask" in offered else None)
     audio_buffer: bytearray = bytearray()
 
     try:
