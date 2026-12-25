@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
+import { formatDue } from "@/lib/due";
 
 interface InboxItem {
   id: string;
@@ -10,10 +11,12 @@ interface InboxItem {
   quote: string;
   commitment: string;
   read?: boolean;
+  /** When the email says it is due, if it names a day. */
+  due?: string | null;
 }
 
 interface InboxTriageProps {
-  onAddTask: (title: string, description: string, hours: number, priority: "critical" | "high" | "medium" | "low") => Promise<void>;
+  onAddTask: (title: string, description: string, hours: number, priority: "critical" | "high" | "medium" | "low", due?: Date) => Promise<void>;
   onRunTriageAgent: () => Promise<void>;
   isTriaging: boolean;
 }
@@ -170,7 +173,8 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
         `[Gmail] ${item.commitment}`,
         `From: ${item.from} — "${item.quote}"`,
         hours,
-        priority
+        priority,
+        item.due ? new Date(item.due) : undefined,
       );
 
       setTimeout(() => {
@@ -301,7 +305,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
                 <span className="text-[10px] font-mono text-accent uppercase tracking-wider px-2 py-1 rounded bg-accent/10 shrink-0">
                   Action
                 </span>
-                <span className="text-[11px] text-foreground whitespace-normal break-words max-w-full leading-snug">{it.commitment}</span>
+                <span className="text-[11px] text-foreground whitespace-normal break-words max-w-full leading-snug">{it.commitment}{it.due && ` · due ${formatDue(new Date(it.due))}`}</span>
               </div>
 
               {isCreated ? (
