@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 type Event = { id: string; timestamp: string; icon: string; text: string };
 
@@ -42,7 +41,7 @@ export function ActivityStream() {
 
   const fetchActivity = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/activity`);
+      const res = await apiFetch("/api/activity");
       if (res.ok) {
         const data = await res.json();
         setEvents(data);

@@ -2,13 +2,16 @@ import html
 import os
 import secrets
 from datetime import datetime
+from urllib.parse import urlencode
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
+from starlette.datastructures import Headers
 
 # Load environment variables from .env file
 load_dotenv()
@@ -145,6 +148,29 @@ CORS_ORIGINS = (
     ]
 )
 
+
+class VisitorSessionMiddleware:
+    """Give each request the data of the visitor who sent it.
+
+    The frontend sends a random id it keeps in the browser. A cookie would not work:
+    the frontend and API are on different sites, and browsers block those cookies.
+    WebSockets cannot send headers, so there the id is the second subprotocol.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            store.use_session(Headers(scope=scope).get("x-session-id"))
+        elif scope["type"] == "websocket":
+            offered = scope.get("subprotocols", [])
+            is_ours = len(offered) == 2 and offered[0] == "nextask"
+            store.use_session(offered[1] if is_ours else None)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(VisitorSessionMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -187,13 +213,14 @@ class KeyRequest(BaseModel):
     api_key: str
 
 
-# Global user-configured API key
-_user_api_key = None
+class GmailCompleteRequest(BaseModel):
+    code: str
+    state: str
 
 
 # Helper to get the Gemini Client
 def get_gemini_client():
-    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
+    api_key = store.get_user_api_key() or os.getenv("GEMINI_API_KEY")
     if not api_key or api_key == "YOUR_GEMINI_API_KEY_HERE":
         return None
     try:
@@ -211,7 +238,7 @@ from voice import live_api_handler
 
 @app.get("/health")
 def health_check():
-    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
+    api_key = store.get_user_api_key() or os.getenv("GEMINI_API_KEY")
     api_key_status = (
         "configured"
         if api_key not in [None, "", "YOUR_GEMINI_API_KEY_HERE"]
@@ -226,7 +253,7 @@ def health_check():
 
 @app.get("/api/config")
 def get_config():
-    api_key = _user_api_key or os.getenv("GEMINI_API_KEY")
+    api_key = store.get_user_api_key() or os.getenv("GEMINI_API_KEY")
     is_demo = api_key in [None, "", "YOUR_GEMINI_API_KEY_HERE"]
     return {
         "demo_mode": is_demo,
@@ -279,10 +306,9 @@ def get_streak():
 
 @app.post("/api/config/key")
 def set_api_key(req: KeyRequest):
-    global _user_api_key
     if not req.api_key.strip():
         raise HTTPException(status_code=400, detail="API key cannot be empty")
-    _user_api_key = req.api_key.strip()
+    store.set_user_api_key(req.api_key.strip())
     return {"status": "configured"}
 
 
@@ -738,77 +764,60 @@ def get_gmail_auth_url():
     """Return the Google OAuth URL for the frontend to redirect to."""
     from gmail_service import create_auth_flow
 
-    state_token = secrets.token_urlsafe(16)
-    flow = create_auth_flow(state_token)
-
-    # Trigger authorization url generation to assign a code_verifier
-    flow.authorization_url(
+    state = secrets.token_urlsafe(32)
+    flow = create_auth_flow(state)
+    auth_url, _ = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent",
     )
 
-    verifier = getattr(flow, "code_verifier", "")
-    # Package verifier with state to persist across stateless server instances
-    combined_state = f"{state_token}:{verifier}"
-
-    # Recreate auth flow with the packaged state
-    flow = create_auth_flow(combined_state)
-    auth_url = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
-    )
-
-    store.set_gmail_auth_state(combined_state)
-    store.set_gmail_code_verifier(verifier)
-    return {"auth_url": auth_url[0]}
+    store.set_gmail_auth_state(state)
+    store.set_gmail_code_verifier(flow.code_verifier)
+    return {"auth_url": auth_url}
 
 
 @app.get("/api/gmail/callback")
 def gmail_callback(code: str = "", state: str = "", error: str = ""):
-    """OAuth callback endpoint — exchange code for tokens."""
+    """Hand Google's answer to the frontend, which finishes in the visitor's session.
+
+    Google's redirect carries no session id. The values go in the URL fragment because
+    browsers never send that part to a server.
+    """
+    result = (
+        {"gmail_error": error or "missing_code"}
+        if error or not code
+        else {"gmail_code": code, "gmail_state": state}
+    )
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173")
+    return RedirectResponse(url=f"{frontend_url}#{urlencode(result)}", status_code=303)
+
+
+@app.post("/api/gmail/complete")
+def complete_gmail_auth(req: GmailCompleteRequest):
+    """Exchange the code for tokens, only for the visitor who started connecting."""
     from gmail_service import create_auth_flow, save_credentials_to_store
 
-    if error:
-        return {"status": "error", "detail": f"OAuth error: {error}"}
-
-    if not state:
-        return {"status": "error", "detail": "Missing state parameter."}
-
-    parts = state.split(":")
-    verifier = parts[1] if len(parts) > 1 else ""
+    expected = store.get_gmail_auth_state()
+    if not expected or not secrets.compare_digest(
+        expected.encode(), req.state.encode()
+    ):
+        raise HTTPException(
+            status_code=400, detail="Start connecting Gmail again from this browser."
+        )
+    verifier = store.get_gmail_code_verifier()
+    store.set_gmail_auth_state(None)
+    store.set_gmail_code_verifier(None)
 
     try:
-        flow = create_auth_flow(state)
-        # Restore PKCE code verifier from state token to handle stateless routing
-        if verifier:
-            flow.code_verifier = verifier
-        else:
-            local_verifier = store.get_gmail_code_verifier()
-            if local_verifier:
-                flow.code_verifier = local_verifier
-
-        flow.fetch_token(code=code)
-        creds = flow.credentials
-        save_credentials_to_store(store, creds)
-
-        store.set_gmail_auth_state(None)
-        store.set_gmail_code_verifier(None)
-
-        # Redirect the user's browser back to the app
-        frontend_url = os.getenv(
-            "FRONTEND_URL",
-            "http://localhost:5173",
-        )
-        from fastapi.responses import RedirectResponse
-
-        return RedirectResponse(
-            url=f"{frontend_url}?gmail=connected",
-            status_code=303,
-        )
+        flow = create_auth_flow(req.state)
+        flow.code_verifier = verifier
+        flow.fetch_token(code=req.code)
+        save_credentials_to_store(store, flow.credentials)
     except Exception as e:  # noqa: BLE001
-        return {"status": "error", "detail": f"Token exchange failed: {e!s}"}
+        print(f"Gmail token exchange failed: {e}")
+        raise HTTPException(status_code=502, detail="Google did not accept the login.")
+    return {"status": "connected"}
 
 
 @app.get("/api/gmail/status")

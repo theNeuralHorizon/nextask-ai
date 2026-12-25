@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 export function MeetingPrep() {
   const [meeting, setMeeting] = useState<any>(null);
@@ -10,7 +9,7 @@ export function MeetingPrep() {
   useEffect(() => {
     const fetchNextMeeting = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/calendar/next-meeting`);
+        const res = await apiFetch("/api/calendar/next-meeting");
         if (res.ok) {
           const data = await res.json();
           if (data && data.meeting) {

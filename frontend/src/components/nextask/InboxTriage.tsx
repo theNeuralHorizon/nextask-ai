@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 interface InboxItem {
   id: string;
@@ -62,7 +61,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
   useEffect(() => {
     const fetchGmailStatus = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/gmail/status`);
+        const res = await apiFetch("/api/gmail/status");
         if (res.ok) {
           const data = await res.json();
           setGmailAuth(data);
@@ -74,21 +73,36 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
     fetchGmailStatus();
   }, []);
 
-  // Check URL param for gmail=connected after OAuth callback redirect
+  // Finish connecting Gmail when Google sends the visitor back here
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("gmail") === "connected") {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const code = params.get("gmail_code");
+    if (!code && !params.has("gmail_error")) return;
+    window.history.replaceState({}, "", window.location.pathname);
+
+    const finishConnecting = async () => {
+      const res = code
+        ? await apiFetch("/api/gmail/complete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, state: params.get("gmail_state") ?? "" }),
+          }).catch(() => null)
+        : null;
+      if (!res?.ok) {
+        setError("Gmail was not connected. Please try again.");
+        return;
+      }
       setGmailAuth({ authenticated: true, mode: "gmail" });
-      window.history.replaceState({}, "", window.location.pathname);
       fetchEmails();
-    }
+    };
+    finishConnecting();
   }, []);
 
   const fetchEmails = async () => {
     try {
       setIsLoading(true);
       setError(null);
-      const res = await fetch(`${API_BASE}/api/agents/inbox/emails`);
+      const res = await apiFetch("/api/agents/inbox/emails");
       if (res.ok) {
         const data: InboxItem[] = await res.json();
         setItems(data);
@@ -108,7 +122,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
 
   const handleConnectGmail = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/gmail/auth-url`);
+      const res = await apiFetch("/api/gmail/auth-url");
       if (res.ok) {
         const data = await res.json();
         if (data.auth_url) {
@@ -122,7 +136,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
 
   const handleDisconnectGmail = async () => {
     try {
-      await fetch(`${API_BASE}/api/gmail/logout`, { method: "POST" });
+      await apiFetch("/api/gmail/logout", { method: "POST" });
       setGmailAuth({ authenticated: false, mode: "simulated" });
       setItems([]);
       fetchEmails();
@@ -188,7 +202,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
 
   const handleRefresh = async () => {
     try {
-      const authRes = await fetch(`${API_BASE}/api/gmail/status`);
+      const authRes = await apiFetch("/api/gmail/status");
       if (authRes.ok) setGmailAuth(await authRes.json());
     } catch { /* ignore */ }
     fetchEmails();

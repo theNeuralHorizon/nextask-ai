@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 export function MomentumStreak() {
   const [streak, setStreak] = useState<{ streak_days: number; category: string } | null>(null);
@@ -8,7 +7,7 @@ export function MomentumStreak() {
   useEffect(() => {
     const fetchStreak = async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/streak`);
+        const res = await apiFetch("/api/streak");
         if (res.ok) {
           const data = await res.json();
           setStreak(data);

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
+import { API_BASE, getSessionId } from "@/lib/api";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // Convert http(s) → ws(s) for WebSocket connection
 const WS_BASE = API_BASE.replace("https://", "wss://").replace("http://", "ws://");
 
@@ -102,7 +102,7 @@ export const VoiceOrb: React.FC<VoiceOrbProps> = ({
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
     setStatus("connecting");
-    const ws = new WebSocket(`${WS_BASE}/ws/voice`);
+    const ws = new WebSocket(`${WS_BASE}/ws/voice`, ["nextask", getSessionId()]);
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
 
