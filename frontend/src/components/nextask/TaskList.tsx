@@ -54,16 +54,18 @@ const PRIORITY_MARKER: Record<Priority, { dotColor: string; label: string }> = {
 interface TaskListProps {
   tasks: Task[];
   onCompleteTask: (id: string) => Promise<void>;
-  onAddTask: (title: string, description: string, hours: number, priority: Priority) => Promise<void>;
+  onAddTask: (title: string, description: string, hours: number, priority: Priority, due?: Date) => Promise<void>;
+  onFocusTask: (task: Task) => void;
 }
 
-export function TaskList({ tasks, onCompleteTask, onAddTask }: TaskListProps) {
+export function TaskList({ tasks, onCompleteTask, onAddTask, onFocusTask }: TaskListProps) {
   const [, force] = useState(0);
   const [showAddForm, setShowAddForm] = useState(false);
   
   // Quick Add form states
   const [title, setTitle] = useState("");
   const [hours, setHours] = useState(2);
+  const [dueDay, setDueDay] = useState("");
   const [priority, setPriority] = useState<Priority>("medium");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -83,8 +85,9 @@ export function TaskList({ tasks, onCompleteTask, onAddTask }: TaskListProps) {
 
     setIsSubmitting(true);
     try {
-      await onAddTask(title, "Quick added task", hours, priority);
+      await onAddTask(title, "Quick added task", hours, priority, dueDay ? new Date(`${dueDay}T18:00`) : undefined);
       setTitle("");
+      setDueDay("");
       setHours(2);
       setPriority("medium");
       setShowAddForm(false);
@@ -152,7 +155,17 @@ export function TaskList({ tasks, onCompleteTask, onAddTask }: TaskListProps) {
               </select>
             </div>
           </div>
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 text-xs text-dim">
+              Due
+              <input
+                type="date"
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                className="bg-background/50 border border-white/5 rounded-md px-2 py-1.5 text-xs text-foreground [color-scheme:dark] focus:outline-none focus:border-accent/40"
+              />
+              {dueDay ? "at 18:00" : "in 24 hours if left empty"}
+            </label>
             <button
               type="submit"
               disabled={isSubmitting}
@@ -208,11 +221,8 @@ export function TaskList({ tasks, onCompleteTask, onAddTask }: TaskListProps) {
                     {due.label}
                   </span>
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      // Play action: toggle focus state or similar visual trigger
-                    }}
-                    className="absolute right-0 opacity-0 group-hover:opacity-100 transition-all duration-300 bg-accent/10 border border-accent/20 px-2.5 py-1 rounded text-[10px] text-accent font-semibold flex items-center gap-1 hover:bg-accent/20 cursor-pointer"
+                    onClick={() => onFocusTask(t)}
+                    className="absolute right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-300 bg-accent/10 border border-accent/20 px-2.5 py-1 rounded text-[10px] text-accent font-semibold flex items-center gap-1 hover:bg-accent/20 cursor-pointer"
                   >
                     ▶ Focus
                   </button>

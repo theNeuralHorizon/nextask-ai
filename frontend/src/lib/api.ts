@@ -30,5 +30,7 @@ export function getSessionId(): string {
 export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("X-Session-Id", getSessionId());
+  // Minutes ahead of UTC, so that the backend plans on the visitor's clock.
+  headers.set("X-Utc-Offset", String(-new Date().getTimezoneOffset()));
   return fetch(`${API_BASE}${path}`, { ...init, headers });
 }

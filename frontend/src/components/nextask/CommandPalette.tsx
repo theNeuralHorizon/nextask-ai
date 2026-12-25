@@ -11,26 +11,28 @@ type Cmd = {
 };
 
 const COMMANDS: Cmd[] = [
-  { id: "c1", label: "Summarize my day in 30 seconds", hint: "Streamed brief from inbox + calendar", group: "AI" },
-  { id: "c2", label: "Reschedule low-priority meetings", hint: "Agent will propose a deconflicted plan", group: "AI" },
-  { id: "c3", label: "Draft reply to Sarah Kim", hint: "Re: latency regression · GPT reasoning", group: "AI" },
-  { id: "c4", label: "Predict: will I ship by Friday?", hint: "Velocity model · 87% confidence", group: "AI" },
-  { id: "c5", label: "Start Focus Mode · 25 min", hint: "Mute Slack · Pause notifications", group: "Focus", kbd: "F" },
-  { id: "c6", label: "Deep Work · 90 min", hint: "Flow protocol · DND auto-on", group: "Focus" },
-  { id: "c7", label: "Open Inbox Triage", hint: "Right rail", group: "Navigate", kbd: "I" },
-  { id: "c8", label: "Open Risk Alerts", hint: "Left rail", group: "Navigate", kbd: "R" },
-  { id: "c9", label: "Create task from clipboard", hint: "Parses commitment + due date", group: "Action" },
-  { id: "c10", label: "Archive all read items", hint: "12 items affected", group: "Action" },
+  { id: "c1", label: "Summarize my day in 30 seconds", hint: "Regenerates the brief", group: "AI" },
+  { id: "c2", label: "Resolve the top risk", hint: "Books focus time before the deadline", group: "AI" },
+  { id: "c3", label: "Draft reply to Sarah Kim", hint: "Re: latency regression", group: "AI" },
+  { id: "c4", label: "Predict: will I ship by Friday?", hint: "From how fast you finish tasks", group: "AI" },
+  { id: "c5", label: "Start Focus Mode · 25 min", hint: "Timer for your top task", group: "Focus", kbd: "F" },
+  { id: "c6", label: "Deep Work · 90 min", hint: "Longer timer for your top task", group: "Focus" },
+  { id: "c7", label: "Open Inbox Triage", hint: "Right rail", group: "Navigate" },
+  { id: "c8", label: "Open Risk Alerts", hint: "Left rail", group: "Navigate" },
+  { id: "c9", label: "Create task from clipboard", hint: "Uses the copied text and its due date", group: "Action" },
+  { id: "c10", label: "Accessibility settings", hint: "Contrast, motion and text size", group: "Action" },
 ];
 
 export function CommandPalette({
   open,
   onClose,
   onAction,
+  onAsk,
 }: {
   open: boolean;
   onClose: () => void;
   onAction: (id: string) => void;
+  onAsk: (question: string) => void;
 }) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
@@ -101,11 +103,14 @@ export function CommandPalette({
         setStatus(`Running ${results[sel].label}.`);
         onAction(results[sel].id);
         onClose();
+      } else if (e.key === "Enter" && q.trim()) {
+        onAsk(q.trim());
+        onClose();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [open, sel, results, onAction, onClose]);
+  }, [open, sel, results, q, onAction, onAsk, onClose]);
 
   if (!open) return null;
 

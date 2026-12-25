@@ -59,14 +59,13 @@ def analyse_risks(tasks: list[dict], calendar_free_fn) -> list[dict]:
                 "description": (
                     f"This task requires ~{estimated_hours:.0f} hours of focused work, "
                     f"but only {available_hours:.1f} hours are free before the deadline "
-                    f"({dl_label}). Approving will reschedule {int(deficit + 0.5)} hours "
-                    f"of flexible meetings to reclaim focus time."
+                    f"({dl_label}). Approving books the free time before then."
                 ),
                 "type": alert_type,
                 "category": "calendar",
                 "task_id": task["id"],
                 "deficit_hours": deficit,
-                "actionLabel": "Reclaim Focus Time (Approve Rescheduling)",
+                "actionLabel": "Book focus time",
                 "created_at": datetime.now().isoformat(),
             }
         )

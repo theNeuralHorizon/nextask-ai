@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RichText } from "./RichText";
 
 interface ExecutiveBriefProps {
   briefText: string;
@@ -6,38 +7,24 @@ interface ExecutiveBriefProps {
   onRegenerate: () => Promise<void>;
 }
 
+const MISSION = /^\*\*Today's mission\*\*:\s*(.*)$/m;
+
 export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: ExecutiveBriefProps) {
-  const [n, setN] = useState(0);
-  const [currentText, setCurrentText] = useState("");
+  // The mission is the headline. The greeting above it says nothing new.
+  const mission = briefText.match(MISSION)?.[1];
+  const lines = briefText
+    .replace(MISSION, "")
+    .split("\n")
+    .filter((line) => line.trim() && !/^## /.test(line));
 
-  // When briefText changes, restart the typing streaming animation
+  // Reveal line by line, once per brief
+  const [shown, setShown] = useState(0);
+  useEffect(() => setShown(0), [briefText]);
   useEffect(() => {
-    setN(0);
-    setCurrentText("");
-  }, [briefText]);
-
-  useEffect(() => {
-    if (isLoading) {
-      setN(0);
-      setCurrentText("");
-      return;
-    }
-    if (n >= briefText.length) return;
-
-    // Type out chunks of characters to make it feel like a live streaming effect
-    const t = setTimeout(() => {
-      const delta = Math.max(1, Math.round(Math.random() * 3));
-      setN(prev => Math.min(briefText.length, prev + delta));
-    }, 15);
-
+    if (isLoading || shown >= lines.length) return;
+    const t = setTimeout(() => setShown((n) => n + 1), 80);
     return () => clearTimeout(t);
-  }, [n, briefText, isLoading]);
-
-  useEffect(() => {
-    setCurrentText(briefText.slice(0, n));
-  }, [n, briefText]);
-
-  const done = n >= briefText.length;
+  }, [shown, lines.length, isLoading]);
 
   return (
     <header className="space-y-5 anim-slide-in-up">
@@ -45,7 +32,7 @@ export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: Executive
         <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-accent/5 ring-1 ring-accent/20">
           <span className="size-1.5 rounded-full bg-accent animate-pulse" />
           <span className="text-[10px] font-semibold text-accent uppercase tracking-[0.18em]">
-            {isLoading ? "Executive Brief · Syncing..." : "Executive Brief · Streaming"}
+            {isLoading ? "Executive Brief · Syncing..." : "Executive Brief"}
           </span>
         </div>
         
@@ -59,7 +46,7 @@ export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: Executive
       </div>
 
       <h1 className="text-3xl font-medium tracking-tight text-balance leading-[1.15] max-w-[28ch]">
-        {briefText ? briefText.slice(0, 80) + (briefText.length > 80 ? "..." : "") : "Your NexTask Dashboard"}
+        {mission ?? "Your NexTask Dashboard"}
       </h1>
 
       <div className="max-w-[64ch] text-pretty text-muted-foreground leading-relaxed text-[15px] min-h-[4.5rem]">
@@ -71,12 +58,9 @@ export function ExecutiveBrief({ briefText, isLoading, onRegenerate }: Executive
           </div>
         ) : (
           <>
-            {currentText}
-            {!done && briefText.length > 0 && (
-              <span className="inline-block w-[2px] h-4 ml-0.5 bg-accent align-middle caret-blink" />
-            )}
+            <RichText text={lines.slice(0, shown).join("\n")} />
             {!briefText && !isLoading && (
-              <span className="text-dim italic">No brief available yet. Click Regenerate to compile with Gemini.</span>
+              <span className="text-dim italic">No brief available yet. Click Regenerate to compile one.</span>
             )}
           </>
         )}

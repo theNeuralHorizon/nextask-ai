@@ -9,7 +9,7 @@ import { InboxTriage } from "@/components/nextask/InboxTriage";
 // Upgraded advanced components
 import { CommandPalette } from "@/components/nextask/CommandPalette";
 import { FocusMode } from "@/components/nextask/FocusMode";
-import { DayTimeline } from "@/components/nextask/DayTimeline";
+import { DayTimeline, type CalendarEvent } from "@/components/nextask/DayTimeline";
 import { FlowMeter } from "@/components/nextask/FlowMeter";
 import { QuickCapture } from "@/components/nextask/QuickCapture";
 import { ShortcutsHint } from "@/components/nextask/ShortcutsHint";
@@ -22,6 +22,7 @@ import { AccessibilitySettings } from "@/components/nextask/AccessibilitySetting
 // Upgraded accessibility hooks
 import { useA11yPrefs } from "@/hooks/use-a11y-prefs";
 import { apiFetch } from "@/lib/api";
+import { formatDue, parseDue } from "@/lib/due";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -33,6 +34,7 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [morningBriefText, setMorningBriefText] = useState<string>("");
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
   
@@ -46,47 +48,21 @@ export default function App() {
 
   // Overlay States
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [focusOpen, setFocusOpen] = useState(false);
+  const [focus, setFocus] = useState<{ task?: Task; minutes: number } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // Agent Status States
   const [agentStatus, setAgentStatus] = useState<Record<string, any>>({});
   const [statusError, setStatusError] = useState<boolean>(false);
-  const [isInitialCascadeActive, setIsInitialCascadeActive] = useState<boolean>(true);
-
-  // Trigger cascade on mount
-  useEffect(() => {
-    const runCascade = () => {
-      setAgentStatus({
-        sentinel: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1m ago", last_result: "Scanning task deadlines" },
-        triage: { status: "running", last_run: new Date().toISOString(), last_run_display: "now", last_result: "Scanning emails for commitments..." },
-        brief: { status: "idle", last_run: new Date().toISOString(), last_run_display: "10m ago", last_result: "Compiler standing by" },
-        voice: { status: "idle", last_run: null, last_run_display: "never", last_result: "Voice offline" }
-      });
-      
-      setTimeout(() => {
-        setAgentStatus(prev => ({
-          ...prev,
-          triage: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1s ago", last_result: "Analyzed 4 emails (simulated), found 2 action items" },
-          brief: { status: "running", last_run: new Date().toISOString(), last_run_display: "now", last_result: "Compiling daily brief..." }
-        }));
-      }, 2500);
-
-      setTimeout(() => {
-        setAgentStatus(prev => ({
-          ...prev,
-          brief: { status: "idle", last_run: new Date().toISOString(), last_run_display: "1s ago", last_result: "Brief generated (demo) for today" }
-        }));
-        setIsInitialCascadeActive(false);
-      }, 5000);
-    };
-
-    const timer = setTimeout(runCascade, 500);
-    return () => clearTimeout(timer);
-  }, []);
-
 
   // Mount the reactive accessibility preference hook
   useA11yPrefs();
@@ -94,7 +70,7 @@ export default function App() {
   // Mount the global keyboard shortcuts hook
   useGlobalShortcuts({
     onPalette: () => setPaletteOpen(true),
-    onFocus: () => setFocusOpen(true),
+    onFocus: () => setFocus({ task: nextTask, minutes: 25 }),
     onShortcuts: () => setShortcutsOpen(true),
     onCopilot: () => setCopilotOpen(true),
   });
@@ -131,15 +107,17 @@ export default function App() {
 
   // Refresh all state from the backend API
   const refreshAll = async () => {
-    setIsThinking(true);
     try {
-      const [tasksRes, goalsRes, alertsRes, chatRes, statusRes] = await Promise.all([
+      const [tasksRes, goalsRes, alertsRes, chatRes, statusRes, eventsRes] = await Promise.all([
         apiFetch("/api/tasks"),
         apiFetch("/api/goals"),
         apiFetch("/api/alerts"),
         apiFetch("/api/chat/history"),
         apiFetch("/api/agents/status"),
+        apiFetch("/api/calendar/events"),
       ]);
+
+      if (eventsRes.ok) setEvents(await eventsRes.json());
 
       if (tasksRes.ok) {
         const tasksData = await tasksRes.json();
@@ -156,31 +134,13 @@ export default function App() {
         setAlerts(alertsData.map(mapBackendAlert));
       }
 
-      // Fetch morning brief in parallel so it doesn't block loading the rest of the dashboard
-      setIsGeneratingBrief(true);
-      apiFetch("/api/agents/morning-brief")
-        .then((res) => {
-          if (res.ok) return res.json();
-        })
-        .then((briefData) => {
-          if (briefData && briefData.narrative) {
-            setMorningBriefText(briefData.narrative);
-          }
-        })
-        .catch((e) => console.error("Error generating morning brief on load:", e))
-        .finally(() => setIsGeneratingBrief(false));
-
       if (chatRes.ok) {
         const chatData = await chatRes.json();
         setChatLog(chatData.map(mapBackendChat));
       }
 
       if (statusRes.ok) {
-        const statusData = await statusRes.json();
-        setAgentStatus((prev) => {
-          if (isInitialCascadeActive) return prev;
-          return statusData;
-        });
+        setAgentStatus(await statusRes.json());
         setStatusError(false);
       } else {
         setStatusError(true);
@@ -191,10 +151,18 @@ export default function App() {
     } catch (e) {
       console.error("Error refreshing state from backend:", e);
       setStatusError(true);
-    } finally {
-      setIsThinking(false);
     }
   };
+
+  // Compile the brief once per visit. It changes when the visitor regenerates it.
+  useEffect(() => {
+    setIsGeneratingBrief(true);
+    apiFetch("/api/agents/morning-brief")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((brief) => setMorningBriefText(brief?.narrative ?? ""))
+      .catch((e) => console.error("Error generating morning brief on load:", e))
+      .finally(() => setIsGeneratingBrief(false));
+  }, []);
 
   // Check Backend Configuration & set up periodic poll
   useEffect(() => {
@@ -234,28 +202,27 @@ export default function App() {
   }, [lastSyncTime]);
 
   // Event Handlers
-  const handleAddTask = async (title: string, description: string, hours: number, priority: Priority) => {
+  const handleAddTask = async (title: string, description: string, hours: number, priority: Priority, due?: Date) => {
+    const deadline = due ?? new Date(Date.now() + 24 * 60 * 60 * 1000);
     setIsThinking(true);
     try {
-      // Compute a reasonable deadline label based on hours
-      const deadlineLabel = hours <= 1 ? "Today, 6:00 PM" : hours <= 3 ? "Tomorrow, 2:00 PM" : "In 3 days, 5:00 PM";
       const res = await apiFetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title,
           description,
-          deadline_label: deadlineLabel,
+          deadline: deadline.toISOString(),
+          deadline_label: formatDue(deadline),
           estimated_hours: hours,
           priority,
         }),
       });
-
-      if (res.ok) {
-        await refreshAll();
-      }
+      if (!res.ok) throw new Error(`The backend answered ${res.status}`);
+      await refreshAll();
     } catch (e) {
-      console.error("Failed to add task:", e);
+      setNotice("The task was not saved. Please try again.");
+      throw e;
     } finally {
       setIsThinking(false);
     }
@@ -305,11 +272,13 @@ export default function App() {
       const res = await apiFetch(`/api/alerts/${id}/approve`, {
         method: "POST",
       });
-      if (res.ok) {
-        await refreshAll();
-      }
+      if (!res.ok) throw new Error(`The backend answered ${res.status}`);
+      const data = await res.json();
+      if (data.message) setNotice(data.message);
+      await refreshAll();
     } catch (e) {
       console.error("Failed to approve alert:", e);
+      setNotice("That did not work. Please try again.");
     } finally {
       setIsThinking(false);
     }
@@ -354,6 +323,7 @@ export default function App() {
         method: "POST",
       });
       if (res.ok) {
+        setMorningBriefText((await res.json()).narrative);
         await refreshAll();
       }
     } catch (e) {
@@ -407,41 +377,44 @@ export default function App() {
   // Handle Command Palette actions
   const handleCommandAction = async (id: string) => {
     if (id === "c1") {
-      // Summarize day in 30 seconds
       await handleRegenerateBrief();
     } else if (id === "c2") {
-      // Propose rescheduling: trigger first alert approval
-      if (alerts.length > 0) {
-        await handleAlertApprove(alerts[0].id);
-      }
+      if (alerts.length > 0) await handleAlertApprove(alerts[0].id);
+      else setNotice("There are no risks to resolve.");
     } else if (id === "c3") {
-      // Draft reply: open Copilot and pre-populate message
-      setCopilotOpen(true);
-      await handleSendMessage("Draft a reply to Sarah Kim regarding the auth latency regression.");
+      await handleAsk("Draft a reply to Sarah Kim regarding the auth latency regression.");
     } else if (id === "c4") {
-      // Predict velocity: ask copilot
-      setCopilotOpen(true);
-      await handleSendMessage("What is your velocity prediction for our shipping timeline by Friday?");
+      await handleAsk("What is your velocity prediction for our shipping timeline by Friday?");
     } else if (id === "c5" || id === "c6") {
-      // Focus mode
-      setFocusOpen(true);
+      setFocus({ task: nextTask, minutes: id === "c5" ? 25 : 90 });
     } else if (id === "c7") {
-      // Open Inbox Triage
-      // Highlight / scroll to right rail
       const inboxEl = document.querySelector('[aria-label="Inbox triage"]');
       inboxEl?.scrollIntoView({ behavior: "smooth" });
     } else if (id === "c8") {
-      // Open Risk Alerts
       const alertsEl = document.querySelector('[aria-label="Agent telemetry and risk alerts"]');
       alertsEl?.scrollIntoView({ behavior: "smooth" });
     } else if (id === "c9") {
-      // Create task from clipboard
-      await handleAddTask("New Task from Clipboard", "Extracted via Quick Action Command Palette", 1.5, "medium");
+      const text = (await navigator.clipboard.readText().catch(() => "")).trim();
+      if (!text) {
+        setNotice("There is no text on the clipboard, or the browser did not allow reading it.");
+        return;
+      }
+      const title = text.split("\n")[0].slice(0, 120);
+      await handleAddTask(title, text, 1.5, "medium", parseDue(text) ?? undefined).catch(console.error);
     } else if (id === "c10") {
-      // Archive all read
-      await handleRunTriageAgent();
+      setA11yOpen(true);
     }
   };
+
+  const handleAsk = async (question: string) => {
+    setCopilotOpen(true);
+    await handleSendMessage(question);
+  };
+
+  const PRIORITY_ORDER: Priority[] = ["critical", "high", "medium", "low"];
+  const nextTask = [...tasks].sort(
+    (a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority),
+  )[0] as Task | undefined;
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-accent/30 font-sans">
@@ -491,12 +464,18 @@ export default function App() {
             />
 
             {/* Smart Next Best Action Suggestion */}
-            <NextBestAction onAccept={() => setFocusOpen(true)} />
+            <NextBestAction
+              alerts={alerts}
+              nextTask={nextTask}
+              onApprove={handleAlertApprove}
+              onFocus={(task) => setFocus({ task, minutes: 25 })}
+              onOpenPalette={() => setPaletteOpen(true)}
+            />
 
             {/* Calendar Timeline and Meeting Prep Row */}
             <section aria-label="Day timeline and next meeting" className="grid grid-cols-1 lg:grid-cols-5 gap-5">
               <div className="lg:col-span-3">
-                <DayTimeline />
+                <DayTimeline events={events} />
               </div>
               <div className="lg:col-span-2">
                 <MeetingPrep />
@@ -521,6 +500,7 @@ export default function App() {
               tasks={tasks}
               onCompleteTask={handleCompleteTask}
               onAddTask={handleAddTask}
+              onFocusTask={(task) => setFocus({ task, minutes: 25 })}
             />
           </div>
         </main>
@@ -545,12 +525,10 @@ export default function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onAction={handleCommandAction}
+        onAsk={handleAsk}
       />
       
-      <FocusMode
-        open={focusOpen}
-        onClose={() => setFocusOpen(false)}
-      />
+      {focus && <FocusMode task={focus.task} minutes={focus.minutes} onClose={() => setFocus(null)} />}
       
       <ShortcutsHint
         open={shortcutsOpen}
@@ -569,6 +547,14 @@ export default function App() {
         open={a11yOpen}
         onClose={() => setA11yOpen(false)}
       />
+
+      <div role="status" className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[105] pointer-events-none">
+        {notice && (
+          <p className="max-w-[80vw] px-4 py-2.5 rounded-xl bg-surface-2 ring-1 ring-white/15 shadow-2xl text-xs text-foreground">
+            {notice}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

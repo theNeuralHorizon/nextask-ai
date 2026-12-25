@@ -4,6 +4,7 @@ Simulates Gmail inbox analysis using Gemini structured output.
 Extracts commitments and action items, auto-creates tasks in the store.
 """
 
+import re
 from datetime import datetime, timedelta
 
 # Simulated Gmail inbox — representative emails a busy professional receives
@@ -123,11 +124,21 @@ EMAILS:
     else:
         extracted_tasks = _mock_triage()
 
+    # Running triage again must not add the same commitments twice, including those
+    # the visitor already added from the inbox panel.
+    known = {
+        re.sub(r"^\[(Inbox|Gmail)\] ", "", t["title"]) for t in store.get_all_tasks()
+    }
+    known |= {t["description"] for t in store.get_all_tasks()}
+
     created_task_ids = []
     for task_data in extracted_tasks:
+        source = f"Extracted from email: {task_data.get('source_email', 'Unknown')}"
+        if task_data.get("title") in known or source in known:
+            continue
         new_task = store.create_task(
             title=f"[Inbox] {task_data.get('title', 'Action Item')}",
-            description=f"Extracted from email: {task_data.get('source_email', 'Unknown')}",
+            description=source,
             deadline_label=task_data.get("deadline_label", "This week"),
             estimated_hours=float(task_data.get("estimated_hours", 2.0)),
             priority=task_data.get("priority", "medium"),
@@ -137,7 +148,7 @@ EMAILS:
     store.append_chat(
         "assistant",
         f"📧 Inbox Triage Complete: Analyzed {len(emails)} emails. "
-        f"Extracted {len(extracted_tasks)} action items and created tasks automatically.",
+        f"Extracted {len(extracted_tasks)} action items and created {len(created_task_ids)} new tasks.",
     )
 
     source = "gmail" if real_emails else "simulated"
