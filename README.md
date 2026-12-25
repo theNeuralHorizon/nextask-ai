@@ -145,9 +145,3 @@ npx oxlint frontend/src/
 ---
 
 *Built with ❤️ for the Vibe2Ship Hackathon 2026 by [@theNeuralHorizon](https://github.com/theNeuralHorizon)*
-
----
-
-## License
-
-[MIT](LICENSE)
