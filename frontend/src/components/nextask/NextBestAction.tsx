@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 interface NextBestActionProps {
   onAccept: () => void;
@@ -13,9 +12,9 @@ export function NextBestAction({ onAccept }: NextBestActionProps) {
     const fetchSuggestion = async () => {
       try {
         const [tasksRes, alertsRes, briefRes] = await Promise.all([
-          fetch(`${API_BASE}/api/tasks`),
-          fetch(`${API_BASE}/api/alerts`),
-          fetch(`${API_BASE}/api/agents/morning-brief`),
+          apiFetch("/api/tasks"),
+          apiFetch("/api/alerts"),
+          apiFetch("/api/agents/morning-brief"),
         ]);
 
         const tasks = tasksRes.ok ? await tasksRes.json() : [];

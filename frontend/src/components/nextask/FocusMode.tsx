@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 export function FocusMode({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [seconds, setSeconds] = useState(25 * 60);
@@ -14,7 +13,7 @@ export function FocusMode({ open, onClose }: { open: boolean; onClose: () => voi
       setSeconds(25 * 60);
       setRunning(true);
       // Fetch the highest priority task for display
-      fetch(`${API_BASE}/api/tasks`).then(r => r.ok && r.json()).then(tasks => {
+      apiFetch("/api/tasks").then(r => r.ok && r.json()).then(tasks => {
         if (tasks && tasks.length > 0) {
           const pending = tasks.filter((t: any) => !t.completed);
           if (pending.length > 0) {

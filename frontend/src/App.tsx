@@ -21,8 +21,7 @@ import { AccessibilitySettings } from "@/components/nextask/AccessibilitySetting
 
 // Upgraded accessibility hooks
 import { useA11yPrefs } from "@/hooks/use-a11y-prefs";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "@/lib/api";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -135,11 +134,11 @@ export default function App() {
     setIsThinking(true);
     try {
       const [tasksRes, goalsRes, alertsRes, chatRes, statusRes] = await Promise.all([
-        fetch(`${API_BASE}/api/tasks`),
-        fetch(`${API_BASE}/api/goals`),
-        fetch(`${API_BASE}/api/alerts`),
-        fetch(`${API_BASE}/api/chat/history`),
-        fetch(`${API_BASE}/api/agents/status`),
+        apiFetch("/api/tasks"),
+        apiFetch("/api/goals"),
+        apiFetch("/api/alerts"),
+        apiFetch("/api/chat/history"),
+        apiFetch("/api/agents/status"),
       ]);
 
       if (tasksRes.ok) {
@@ -159,7 +158,7 @@ export default function App() {
 
       // Fetch morning brief in parallel so it doesn't block loading the rest of the dashboard
       setIsGeneratingBrief(true);
-      fetch(`${API_BASE}/api/agents/morning-brief`)
+      apiFetch("/api/agents/morning-brief")
         .then((res) => {
           if (res.ok) return res.json();
         })
@@ -201,7 +200,7 @@ export default function App() {
   useEffect(() => {
     const checkBackend = async () => {
       try {
-        const res = await fetch(`${API_BASE}/health`);
+        const res = await apiFetch("/health");
         if (res.ok) {
           const data = await res.json();
           if (data.status === "healthy") {
@@ -240,7 +239,7 @@ export default function App() {
     try {
       // Compute a reasonable deadline label based on hours
       const deadlineLabel = hours <= 1 ? "Today, 6:00 PM" : hours <= 3 ? "Tomorrow, 2:00 PM" : "In 3 days, 5:00 PM";
-      const res = await fetch(`${API_BASE}/api/tasks`, {
+      const res = await apiFetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -265,7 +264,7 @@ export default function App() {
   const handleCompleteTask = async (id: string) => {
     setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/tasks/${id}/complete`, {
+      const res = await apiFetch(`/api/tasks/${id}/complete`, {
         method: "POST",
       });
       if (res.ok) {
@@ -281,7 +280,7 @@ export default function App() {
   const handleLogGoalProgress = async (goalId: string) => {
     setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/goals/${goalId}/progress`, {
+      const res = await apiFetch(`/api/goals/${goalId}/progress`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ delta: 5 }),
@@ -303,7 +302,7 @@ export default function App() {
   const handleAlertApprove = async (id: string) => {
     setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/alerts/${id}/approve`, {
+      const res = await apiFetch(`/api/alerts/${id}/approve`, {
         method: "POST",
       });
       if (res.ok) {
@@ -319,7 +318,7 @@ export default function App() {
   const handleAlertDismiss = async (id: string) => {
     setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/alerts/${id}/dismiss`, {
+      const res = await apiFetch(`/api/alerts/${id}/dismiss`, {
         method: "POST",
       });
       if (res.ok) {
@@ -335,7 +334,7 @@ export default function App() {
   const handleRunTriageAgent = async () => {
     setIsTriaging(true);
     try {
-      const res = await fetch(`${API_BASE}/api/agents/triage`, {
+      const res = await apiFetch("/api/agents/triage", {
         method: "POST",
       });
       if (res.ok) {
@@ -351,7 +350,7 @@ export default function App() {
   const handleRegenerateBrief = async () => {
     setIsGeneratingBrief(true);
     try {
-      const res = await fetch(`${API_BASE}/api/agents/morning-brief`, {
+      const res = await apiFetch("/api/agents/morning-brief", {
         method: "POST",
       });
       if (res.ok) {
@@ -370,7 +369,7 @@ export default function App() {
     setChatLog((prev) => [...prev, { role: "user", content: message }]);
     setIsThinking(true);
     try {
-      const res = await fetch(`${API_BASE}/api/chat`, {
+      const res = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
