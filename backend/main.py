@@ -509,8 +509,13 @@ def _build_project_context() -> str:
 
         # Compute estimation variance
         variance_data = VarianceAnalyzer.analyze_variance(all_tasks)
-        accuracy_score = variance_data.get("accuracy_score", 100.0)
-        avg_var = variance_data.get("average_variance", 0.0)
+        accuracy_score = VarianceAnalyzer.format_score(
+            variance_data["accuracy_score"], "{}% (Goal: >90%)"
+        )
+        avg_var = VarianceAnalyzer.format_score(
+            variance_data["average_variance"],
+            "{:+.2f} hours (Positive means tasks take longer than estimated, negative means they take less)",
+        )
         recs = "; ".join(variance_data.get("recommendations", []))
 
         # Compute productivity trends
@@ -521,8 +526,8 @@ def _build_project_context() -> str:
 
         analytics_context = (
             f"\n\nPRODUCTIVITY METRICS & ESTIMATION ACCURACY (HISTORICAL ANALYSIS):\n"
-            f"- Task Estimation Accuracy Score: {accuracy_score}% (Goal: >90%)\n"
-            f"- Average Task Variance: {avg_var:+.2f} hours (Positive means tasks take longer than estimated, negative means they take less)\n"
+            f"- Task Estimation Accuracy Score: {accuracy_score}\n"
+            f"- Average Task Variance: {avg_var}\n"
             f"- Personal Scheduling Recommendations: {recs}\n"
             f"- Rolling Weekly Completion Velocity: {velocity} tasks/week (Average: {avg_completions:.2f} tasks/day)\n"
             f"- Peak Productivity Day of the Week: {peak_day}\n"

@@ -149,24 +149,26 @@ class VarianceAnalyzer:
     def analyze_variance(cls, tasks: list[dict[str, Any]]) -> dict[str, Any]:
         """
         Analyze completed tasks to evaluate variance between estimated vs actual hours.
+
+        Only tasks whose real hours are recorded count. With none, the scores are None.
         """
         completed_tasks = [
             t
             for t in tasks
             if t.get("completed")
-            and t.get("estimated_hours") is not None
+            and (t.get("estimated_hours") or 0) > 0
             and t.get("actual_hours_spent") is not None
         ]
 
         if not completed_tasks:
             return {
                 "total_completed_tasks": 0,
-                "accuracy_score": 100.0,
-                "average_variance": 0.0,
-                "average_variance_percentage": 0.0,
+                "accuracy_score": None,
+                "average_variance": None,
+                "average_variance_percentage": None,
                 "critical_deviations": [],
                 "recommendations": [
-                    "No completed tasks with estimation history available. Complete tasks to unlock insights."
+                    "No finished task has its real hours recorded, so estimates cannot be judged yet."
                 ],
             }
 
@@ -178,8 +180,6 @@ class VarianceAnalyzer:
         for t in completed_tasks:
             est = float(t["estimated_hours"])
             act = float(t["actual_hours_spent"])
-            if est <= 0:
-                continue
 
             var = act - est
             pct = (var / est) * 100.0
@@ -272,6 +272,10 @@ class VarianceAnalyzer:
             "critical_deviations": critical_deviations,
             "recommendations": recommendations,
         }
+
+    @staticmethod
+    def format_score(value: float | None, pattern: str) -> str:
+        return "not known yet" if value is None else pattern.format(value)
 
 
 class ProductivityTrendDetector:
