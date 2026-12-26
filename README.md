@@ -1,13 +1,13 @@
 # NexTask — Proactive AI Productivity Companion
 
 > 🏆 **Vibe2Ship Hackathon 2026 — Winner Submission for Problem Statement #1**  
-> *A production-grade, proactive AI agent ecosystem built with React 19, FastAPI, and Google Gemini 1.5 Pro, deployed securely on Google Cloud.*
+> *A production-grade, proactive AI agent ecosystem built with React 19, FastAPI, and Google Gemini 3.5 Flash-Lite, deployed securely on Google Cloud.*
 
 [![Vite Build](https://img.shields.io/badge/Vite-8.0-646CFF?logo=vite)](https://vite.dev)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react)](https://react.dev)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi)](https://fastapi.tiangolo.com)
-[![Google Gemini](https://img.shields.io/badge/Gemini_AI-1.5_Pro-4285F4?logo=google)](https://ai.google.dev)
+[![Google Gemini](https://img.shields.io/badge/Gemini_AI-3.5_Flash--Lite-4285F4?logo=google)](https://ai.google.dev)
 [![Cloud Run](https://img.shields.io/badge/Cloud_Run-asia--south1-4285F4?logo=googlecloud)](https://cloud.google.com/run)
 
 ---
@@ -62,7 +62,7 @@ NexTask uses a serverless, decoupled architecture deployed on **Google Cloud** t
                             ▼                    ▼
                   ┌────────────────────────────────────────┐
                   │        Google Cloud Infrastructure     │
-                  │   • Gemini 1.5 Pro / Flash (AI Engine) │
+                  │   • Gemini 3.5 Flash-Lite (AI Engine)  │
                   │   • Secret Manager (Secure Keys)       │
                   └────────────────────────────────────────┘
 ```
@@ -104,7 +104,7 @@ NexTask uses a serverless, decoupled architecture deployed on **Google Cloud** t
 ## 🛠️ Technology Stack
 - **Frontend**: React 19, TypeScript, Vite 8, CSS Glassmorphism, TailwindCSS.
 - **Backend**: Python 3.12, FastAPI, Uvicorn, Pytest.
-- **AI/LLM**: Google Gemini 1.5 Pro / Flash, Google GenAI SDK.
+- **AI/LLM**: Google Gemini 3.5 Flash-Lite, Google GenAI SDK. Set `GEMINI_MODEL` to use another model.
 - **CI/CD**: GitHub Actions (formatting with `ruff`, lints with `oxlint`, type-checking with `tsc`).
 
 ---

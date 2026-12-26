@@ -1,10 +1,12 @@
 """
 NexTask — Morning Brief Agent
-Generates a rich daily briefing using Gemini 1.5 Pro.
+Generates a rich daily briefing using Gemini.
 Summarizes pending tasks, at-risk deadlines, goal slippage, and today's priority stack.
 """
 
 from datetime import datetime
+
+from gemini import GEMINI_MODEL
 
 
 def generate_morning_brief(store, gemini_client=None) -> dict:
@@ -130,7 +132,7 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
 def _generate_ai_narrative(
     gemini_client, brief_data: dict, at_risk_tasks: list, low_progress_goals: list
 ) -> str:
-    """Generate a rich narrative summary using Gemini 1.5 Pro in exact markdown template structure."""
+    """Generate a rich narrative summary using Gemini in exact markdown template structure."""
     from google.genai import types
 
     analytics = brief_data.get("analytics", {})
@@ -180,7 +182,7 @@ Context:
 {context}"""
 
     response = gemini_client.models.generate_content(
-        model="gemini-2.5-flash",
+        model=GEMINI_MODEL,
         contents=[
             types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
         ],
