@@ -383,6 +383,11 @@ def update_goal_progress(goal_id: str, delta: int) -> dict | None:
     return None
 
 
+def get_clock_shift() -> timedelta:
+    """How far the visitor's clock is ahead of the server's."""
+    return _session().clock_shift
+
+
 def on_visitor_clock(iso: str) -> datetime:
     return datetime.fromisoformat(iso) + _session().clock_shift
 

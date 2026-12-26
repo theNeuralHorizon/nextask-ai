@@ -7,6 +7,8 @@ Extracts commitments and action items, auto-creates tasks in the store.
 import re
 from datetime import datetime, timedelta
 
+from agents.due_date import parse_due_date
+
 # Simulated Gmail inbox — representative emails a busy professional receives
 SIMULATED_EMAILS = [
     {
@@ -37,7 +39,7 @@ SIMULATED_EMAILS = [
         "id": "email-004",
         "from": "hr@company.com",
         "subject": "Performance Review Submissions Due Next Week",
-        "body": "This is a reminder that self-assessment submissions for Q2 performance reviews are due by June 28th at 5 PM. Please complete the form in Workday. Estimated time: 30-45 minutes.",
+        "body": "This is a reminder that self-assessment submissions for Q2 performance reviews are due next Wednesday at 5 PM. Please complete the form in Workday. Estimated time: 30-45 minutes.",
         "received": (datetime.now() - timedelta(days=1)).isoformat(),
         "read": True,
     },
@@ -58,6 +60,22 @@ SIMULATED_EMAILS = [
         "read": False,
     },
 ]
+
+
+def due_date(
+    store, task_data: dict, real_emails: list | None = None
+) -> datetime | None:
+    """The deadline of an extracted task, or None when its email names no day."""
+    # "Thursday" counts from the day the email came in, on the visitor's clock.
+    # The demo emails are always new.
+    sent = datetime.now()
+    for email in real_emails or []:
+        if email["subject"] == task_data.get("source_email"):
+            sent = datetime.fromisoformat(email["received"])
+            break
+    shift = store.get_clock_shift()
+    due = parse_due_date(task_data.get("deadline_label") or "", sent + shift)
+    return due - shift if due else None
 
 
 def triage_inbox(store, gemini_client=None, real_emails: list | None = None) -> dict:
@@ -88,7 +106,7 @@ def triage_inbox(store, gemini_client=None, real_emails: list | None = None) -> 
             prompt = f"""Analyze these emails and extract concrete action items and commitments.
 For each email that requires action, output a JSON object with:
 - title: concise task title (under 60 chars)
-- deadline_label: when this is due (e.g. "Thursday, 5:00 PM", "Monday, 10:00 AM")
+- deadline_label: when this is due, in the email's own words (e.g. "Thursday, 5:00 PM", "June 28, 10:00 AM"), or "" if it names no day
 - estimated_hours: realistic estimate in hours (float)
 - priority: one of "critical", "high", "medium", "low"
 - source_email: the email subject
@@ -139,9 +157,10 @@ EMAILS:
         new_task = store.create_task(
             title=f"[Inbox] {task_data.get('title', 'Action Item')}",
             description=source,
-            deadline_label=task_data.get("deadline_label", "This week"),
+            deadline_label=task_data.get("deadline_label") or "No date given",
             estimated_hours=float(task_data.get("estimated_hours", 2.0)),
             priority=task_data.get("priority", "medium"),
+            deadline=due_date(store, task_data, real_emails),
         )
         created_task_ids.append(new_task["id"])
 
@@ -198,7 +217,7 @@ def _mock_triage() -> list:
         },
         {
             "title": "Complete Q2 self-assessment in Workday",
-            "deadline_label": "June 28, 5:00 PM",
+            "deadline_label": "Next Wednesday, 5:00 PM",
             "estimated_hours": 0.75,
             "priority": "medium",
             "source_email": "Performance Review Submissions Due Next Week",

@@ -849,12 +849,11 @@ def get_inbox_emails():
     from datetime import datetime as _dt
 
     import gmail_service as gs
-    from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage
+    from agents.inbox_triage import SIMULATED_EMAILS, _mock_triage, due_date
 
     # Try real Gmail first
     real_emails = gs.fetch_real_emails(store)
     if real_emails:
-        mock_tasks = _mock_triage()
         now = _dt.now()
         result = []
         for email in real_emails:
@@ -907,15 +906,10 @@ def get_inbox_emails():
         except (KeyError, TypeError, ValueError):
             time_str = "recently"
 
-        commitment = next(
-            (
-                t["title"]
-                for t in mock_tasks
-                if t.get("source_email", "") in email["subject"]
-                or email["subject"] in t.get("source_email", "")
-            ),
-            f"Follow up: {email['subject'][:50]}",
+        task = next(
+            (t for t in mock_tasks if t["source_email"] == email["subject"]), {}
         )
+        due = due_date(store, task)
 
         body = email.get("body", "")
         quote = (body[:120] + "…") if len(body) > 120 else body
@@ -926,7 +920,9 @@ def get_inbox_emails():
                 "from": email["from"],
                 "subject": email["subject"],
                 "quote": quote,
-                "commitment": commitment,
+                "commitment": task.get("title")
+                or f"Follow up: {email['subject'][:50]}",
+                "due": due.astimezone().isoformat() if due else None,
                 "time": time_str,
                 "read": email.get("read", False),
             }
