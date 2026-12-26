@@ -1,70 +1,37 @@
-import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import type { AlertItem } from "./AgentRail";
+import type { Task } from "./TaskList";
 
 interface NextBestActionProps {
-  onAccept: () => void;
+  alerts: AlertItem[];
+  /** The task to work on next, if any is pending. */
+  nextTask?: Task;
+  onApprove: (alertId: string) => Promise<void>;
+  onFocus: (task: Task) => void;
+  onOpenPalette: () => void;
 }
 
-export function NextBestAction({ onAccept }: NextBestActionProps) {
-  const [suggestion, setSuggestion] = useState<{ title: string; action: string; detail: string } | null>(null);
-
-  useEffect(() => {
-    const fetchSuggestion = async () => {
-      try {
-        const [tasksRes, alertsRes, briefRes] = await Promise.all([
-          apiFetch("/api/tasks"),
-          apiFetch("/api/alerts"),
-          apiFetch("/api/agents/morning-brief"),
-        ]);
-
-        const tasks = tasksRes.ok ? await tasksRes.json() : [];
-        const alerts = alertsRes.ok ? await alertsRes.json() : [];
-        const brief = briefRes.ok ? await briefRes.json() : null;
-
-        const pendingTasks = tasks.filter((t: any) => !t.completed);
-        const criticalTasks = pendingTasks.filter((t: any) => t.priority === "critical" || t.priority === "high");
-
-        if (alerts.length > 0) {
-          const alert = alerts[0];
-          setSuggestion({
-            title: alert.category === "calendar" ? "Proactive Deconfliction" : "Action Required",
-            action: alert.actionLabel || "Approve & Resolve",
-            detail: alert.description,
-          });
-        } else if (criticalTasks.length > 0) {
-          const top = criticalTasks[0];
-          setSuggestion({
-            title: "Priority Task",
-            action: "Start Focus Mode",
-            detail: `${top.title} (${top.estimated_hours}h estimated) — due ${top.deadline_label || "soon"}. Let's block focus time now.`,
-          });
-        } else if (brief && brief.narrative) {
-          setSuggestion({
-            title: "Morning Brief Insight",
-            action: "Start Working",
-            detail: brief.narrative.slice(0, 200),
-          });
-        } else {
-          setSuggestion({
-            title: "Get Started",
-            action: "Open Command Palette",
-            detail: "No tasks or alerts pending. Use the command palette to create a task or run an AI action.",
-          });
-        }
-      } catch {
-        setSuggestion({
-          title: "Welcome to NexTask",
-          action: "Open Command Palette",
-          detail: "Connect to the backend to see personalized suggestions. Tap ⌘K to get started.",
-        });
+export function NextBestAction({ alerts, nextTask, onApprove, onFocus, onOpenPalette }: NextBestActionProps) {
+  const alert = alerts[0];
+  const suggestion = alert
+    ? {
+        title: "Action Required",
+        action: alert.actionLabel || "Approve",
+        detail: `${alert.title}. ${alert.description}`,
+        run: () => onApprove(alert.id),
       }
-    };
-    fetchSuggestion();
-    const interval = setInterval(fetchSuggestion, 15000);
-    return () => clearInterval(interval);
-  }, []);
-
-  if (!suggestion) return null;
+    : nextTask
+      ? {
+          title: "Priority Task",
+          action: "Start Focus Mode",
+          detail: `${nextTask.title} (${nextTask.estimatedHours}h estimated)`,
+          run: () => onFocus(nextTask),
+        }
+      : {
+          title: "Get Started",
+          action: "Open Command Palette",
+          detail: "No tasks or risks. Use the command palette to create a task or run an AI action.",
+          run: onOpenPalette,
+        };
 
   return (
     <div className="p-4 rounded-xl bg-accent/[0.03] ring-1 ring-accent/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 anim-slide-in-up">
@@ -92,7 +59,7 @@ export function NextBestAction({ onAccept }: NextBestActionProps) {
 
       <div className="flex gap-2 shrink-0 w-full sm:w-auto">
         <button
-          onClick={onAccept}
+          onClick={suggestion.run}
           className="flex-1 sm:flex-initial text-[10px] font-mono uppercase tracking-widest bg-accent text-background hover:bg-accent/95 px-3 py-2 rounded-lg font-semibold active:scale-95 transition-all cursor-pointer"
         >
           {suggestion.action}

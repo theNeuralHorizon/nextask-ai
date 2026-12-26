@@ -1,7 +1,7 @@
-import html
 import os
+import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 from dotenv import load_dotenv
@@ -18,9 +18,8 @@ load_dotenv()
 
 
 def sanitize_input(text: str) -> str:
-    if not text:
-        return ""
-    return html.escape(text.strip())
+    # Text is stored as typed. The frontend escapes it when it shows it.
+    return (text or "").strip()
 
 
 def is_query_off_topic_local(message: str) -> bool:
@@ -149,6 +148,32 @@ CORS_ORIGINS = (
 )
 
 
+def parse_utc_offset(minutes: str | None) -> timedelta | None:
+    """Read how many minutes the visitor's clock is ahead of UTC."""
+    try:
+        offset = int(minutes or "")
+    except ValueError:
+        return None
+    return timedelta(minutes=offset) if abs(offset) <= 14 * 60 else None
+
+
+def with_utc_offset(item: dict, *keys: str) -> dict:
+    """Copy item with the server's UTC offset added to these times.
+
+    The store keeps times without one, and a browser would read those as its own.
+    """
+    times = {k: datetime.fromisoformat(item[k]).astimezone().isoformat() for k in keys}
+    return {**item, **times}
+
+
+def public_task(task: dict) -> dict:
+    return with_utc_offset(task, "deadline", "created_at")
+
+
+def public_event(event: dict) -> dict:
+    return with_utc_offset(event, "start", "end")
+
+
 class VisitorSessionMiddleware:
     """Give each request the data of the visitor who sent it.
 
@@ -162,7 +187,11 @@ class VisitorSessionMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            store.use_session(Headers(scope=scope).get("x-session-id"))
+            headers = Headers(scope=scope)
+            store.use_session(
+                headers.get("x-session-id"),
+                parse_utc_offset(headers.get("x-utc-offset")),
+            )
         elif scope["type"] == "websocket":
             offered = scope.get("subprotocols", [])
             is_ours = len(offered) == 2 and offered[0] == "nextask"
@@ -200,6 +229,7 @@ class ChatRequest(BaseModel):
 class TaskCreate(BaseModel):
     title: str
     description: str = ""
+    deadline: datetime | None = None
     deadline_label: str = "Tomorrow, 2:00 PM"
     estimated_hours: float = 2.0
     priority: str = "medium"
@@ -271,14 +301,18 @@ def get_config():
 # --------------------------------------------------------------------------- #
 @app.get("/api/calendar/events")
 def get_calendar_events():
-    return store.get_calendar_events()
+    return [public_event(e) for e in store.get_calendar_events()]
 
 
 @app.get("/api/calendar/next-meeting")
 def get_next_meeting():
     events = store.get_calendar_events()
     now = datetime.now()
-    upcoming = [e for e in events if datetime.fromisoformat(e["start"]) > now]
+    upcoming = [
+        e
+        for e in events
+        if datetime.fromisoformat(e["start"]) > now and "task_id" not in e
+    ]
     if not upcoming:
         return None
     upcoming.sort(key=lambda e: e["start"])
@@ -286,7 +320,7 @@ def get_next_meeting():
     # Generate prep materials based on meeting context
     prep_materials = store.get_prep_materials(next_meeting["id"])
     return {
-        "meeting": next_meeting,
+        "meeting": public_event(next_meeting),
         "prep_materials": prep_materials,
     }
 
@@ -317,7 +351,7 @@ def set_api_key(req: KeyRequest):
 # --------------------------------------------------------------------------- #
 @app.get("/api/tasks")
 def get_tasks():
-    return [t for t in store.get_all_tasks() if not t.get("completed")]
+    return [public_task(t) for t in store.get_all_tasks() if not t.get("completed")]
 
 
 @app.post("/api/tasks")
@@ -337,16 +371,21 @@ def create_task(request: Request, task: TaskCreate):
     sanitization_result = TaskSanitizer.sanitize_and_impute(raw_data, client)
     cleaned = sanitization_result["cleaned_task"]
 
+    deadline = task.deadline
+    if deadline and deadline.tzinfo:
+        deadline = deadline.astimezone().replace(tzinfo=None)
+
     new_task = store.create_task(
         title=cleaned["title"],
         description=cleaned["description"],
         deadline_label=task.deadline_label,
         estimated_hours=cleaned["estimated_hours"],
         priority=cleaned["priority"],
+        deadline=deadline,
     )
     # Run the deadline sentinel automatically to analyze risks
     deadline_sentinel.run_sentinel(store)
-    return new_task
+    return public_task(new_task)
 
 
 @app.post("/api/tasks/{task_id}/complete")
@@ -368,7 +407,7 @@ def complete_task(task_id: str):
 
     # Re-run sentinel to update state
     deadline_sentinel.run_sentinel(store)
-    return updated
+    return public_task(updated)
 
 
 # --------------------------------------------------------------------------- #
@@ -409,40 +448,30 @@ def approve_alert(alert_id: str):
     if not target_alert:
         raise HTTPException(status_code=404, detail="Alert not found")
 
-    # Execute the action based on the alert category
-    category = target_alert.get("category")
-    task_id = target_alert.get("task_id")
-
-    if category == "calendar" and task_id:
-        # Schedule Focus Block
-        task = store.get_task(task_id)
-        if task:
-            store.update_task(
-                task_id, {"title": f"✨ {task['title']} (Focus Block Scheduled)"}
-            )
-
-        response_msg = "✅ Action executed: I have successfully rescheduled your 11 AM internal sync and 1 PM marketing review to Friday. I have blocked out 4 hours of focus time from 10:00 AM to 2:00 PM tomorrow to ensure you complete your Q3 Financial Analysis."
-        store.append_chat("assistant", response_msg)
-
-    elif category == "goal":
-        # Schedule study block - progress the Python goal (goal-2)
-        store.update_goal_progress("goal-2", 10)
-        response_msg = "📅 Study block scheduled: I have booked 9:00 AM – 9:45 AM tomorrow on your Google Calendar for your Python goal, and blocked distracting web notifications during this slot."
-        store.append_chat("assistant", response_msg)
-
-    elif category == "task" and task_id:
-        # Block Focus Calendar for new high-risk task
-        task = store.get_task(task_id)
-        if task:
-            store.update_task(
-                task_id, {"title": f"✨ {task['title']} (Focus Block Scheduled)"}
-            )
-        response_msg = f"📅 Calendar secured: I have blocked out {task.get('estimated_hours', 2) if task else 2} hours of focus time on your calendar for this task."
-        store.append_chat("assistant", response_msg)
+    message = None
+    # Every alert about a task is resolved the same way: book time for it.
+    task = store.get_task(target_alert.get("task_id") or "")
+    if task:
+        blocks = store.schedule_focus_blocks(task["id"])
+        hours = sum(
+            (
+                datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])
+            ).total_seconds()
+            / 3600
+            for b in blocks
+        )
+        estimate = task["estimated_hours"]
+        if not blocks:
+            message = f"There is no free time left for '{task['title']}'. Move its deadline or another event."
+        elif hours < estimate:
+            message = f"Booked {hours:g} of the {estimate:g} hours '{task['title']}' needs. The rest does not fit before the deadline."
+        else:
+            message = f"Booked {hours:g} hours in your NexTask calendar for '{task['title']}'."
+        store.append_chat("assistant", message)
 
     # Dismiss the alert
     store.dismiss_alert(alert_id)
-    return {"status": "approved", "alert_id": alert_id}
+    return {"status": "approved", "alert_id": alert_id, "message": message}
 
 
 @app.post("/api/alerts/{alert_id}/dismiss")
@@ -503,6 +532,129 @@ def _build_project_context() -> str:
         return base_context + f"\n\nAnalytics context unavailable: {e}"
 
 
+def _local_reply(message: str) -> str:
+    """Answer from the stored data, for when Gemini has no key or cannot be reached."""
+    user_input = message.lower()
+    pending = sorted(
+        (t for t in store.get_all_tasks() if not t.get("completed")),
+        key=lambda t: t["deadline"],
+    )
+    task_lines = "\n".join(
+        f"- {t['title']} ({t['estimated_hours']:g}h), due {t['deadline_label']}"
+        for t in pending[:3]
+    )
+
+    if is_query_off_topic_local(message):
+        fallback_text = (
+            "I am your Chief of Staff and NexTask productivity companion. "
+            "I can only assist you with project tasks, goals, calendar events, emails, and dashboard productivity. "
+            "Let's focus on your pending tasks."
+        )
+    elif (
+        "reply" in user_input
+        or "draft" in user_input
+        or "sarah" in user_input
+        or "email" in user_input
+    ):
+        from agents.inbox_triage import SIMULATED_EMAILS
+
+        def words_in_common(email: dict) -> int:
+            text = email["from"].split("@")[0] + " " + email["subject"]
+            words = set(re.findall(r"[a-z]{3,}", text.lower()))
+            words -= {"and", "due", "for", "need", "our", "the", "your"}
+            return len(words & set(re.findall(r"[a-z]{3,}", user_input)))
+
+        matching_email = max(SIMULATED_EMAILS, key=words_in_common)
+        if not words_in_common(matching_email):
+            matching_email = None
+
+        if matching_email:
+            sender = matching_email["from"]
+            subject = matching_email["subject"]
+            body = matching_email["body"]
+            if "latency" in subject.lower() or "latency" in body.lower():
+                draft = (
+                    f"Subject: Re: {subject}\n\n"
+                    f"Hi Sarah,\n\n"
+                    f"Thanks for raising this. I've noted the P99 latency increase to 4.2 seconds in the OAuth login flow. "
+                    f"I'm checking the OAuth code verifier state and database session pools. We will deploy a hotfix shortly to resolve it.\n\n"
+                    f"Best regards,\n[Your Name]"
+                )
+            elif "report" in subject.lower() or "report" in body.lower():
+                draft = (
+                    f"Subject: Re: {subject}\n\n"
+                    f"Hi Sarah,\n\n"
+                    f"Thanks for the reminder. I am finalizing my section on regional performance (revenue breakdown and cost analysis) "
+                    f"and will send it over before the 5 PM EOD Thursday deadline.\n\n"
+                    f"Best,\n[Your Name]"
+                )
+            else:
+                draft = (
+                    f"Subject: Re: {subject}\n\n"
+                    f"Hi,\n\n"
+                    f"Thanks for your email regarding '{subject}'. I have received your request and am looking into it. "
+                    f"I will follow up with you as soon as I have an update.\n\n"
+                    f"Best regards,\n[Your Name]"
+                )
+            fallback_text = (
+                f"Here is a draft reply for {sender} regarding '{subject}':\n\n{draft}"
+            )
+        else:
+            fallback_text = (
+                "I can help you draft a reply. Which email or sender would you like me to respond to? "
+                "You can specify a name or subject from your inbox."
+            )
+    elif "predict" in user_input or "ship" in user_input or "velocity" in user_input:
+        from agents.analytics import ProductivityTrendDetector
+
+        tasks = store.get_all_tasks()
+        trends = ProductivityTrendDetector.detect_trends_and_anomalies(tasks)
+        velocity = trends.get("weekly_velocity", 0)
+        avg_completions = trends.get("average_completions_per_day", 0.0)
+        pending_count = len([t for t in tasks if not t.get("completed")])
+        if velocity > 0:
+            days_needed = pending_count / max(0.1, avg_completions)
+            fallback_text = (
+                f"You finish about {avg_completions:.1f} tasks a day ({velocity:g} in the last week). "
+                f"At that pace your {pending_count} pending tasks take about {days_needed:.0f} days."
+            )
+        else:
+            fallback_text = (
+                f"You currently have {pending_count} pending tasks. "
+                f"I don't have enough completion history to run the velocity model yet, "
+                f"but completing 1-2 tasks today will establish a baseline streak."
+            )
+    elif (
+        "schedule" in user_input or "calendar" in user_input or "meeting" in user_input
+    ):
+        event_lines = "\n".join(
+            f"- {e['title']}, "
+            + store.on_visitor_clock(e["start"]).strftime("%A %I:%M %p")
+            for e in sorted(store.get_calendar_events(), key=lambda e: e["start"])
+        )
+        fallback_text = (
+            f"Your calendar:\n{event_lines}\n"
+            "To reserve focus time for a task, approve its risk alert."
+        )
+    elif "email" in user_input or "inbox" in user_input or "triage" in user_input:
+        triage = store.get_triage_result()
+        if triage:
+            fallback_text = (
+                f"Inbox triage found {triage.get('emails_analyzed', 0)} emails "
+                f"and {triage.get('action_items_found', 0)} action items. "
+                f"Run a new triage to get the latest."
+            )
+        else:
+            fallback_text = "I haven't run an inbox triage yet. Click 'AI Triage' in the inbox panel."
+    else:
+        fallback_text = (
+            f"You have {len(pending)} pending tasks and {len(store.get_all_alerts())} active risks. "
+            f"Due first:\n{task_lines}\n"
+            "Add a Gemini API key to ask me anything beyond your stored data."
+        )
+    return fallback_text
+
+
 @app.post("/api/chat")
 @limiter.limit("30/minute")
 async def chat_proxy(
@@ -514,12 +666,7 @@ async def chat_proxy(
     store.append_chat("user", chat_req.message)
 
     if not client:
-        task_context = _build_project_context()
-        response_text = (
-            f"I'm operating with local processing until a Gemini API key is configured. "
-            f"Here's what I can see: {task_context[:400]} "
-            f"How can I help you with your tasks and schedule?"
-        )
+        response_text = _local_reply(chat_req.message)
         store.append_chat("assistant", response_text)
         return {"response": response_text, "demo": True}
 
@@ -601,152 +748,7 @@ async def chat_proxy(
             or "not found" in err_msg.lower()
         )
         if is_fallback_case:
-            user_input = chat_req.message.lower()
-            task_context = _build_project_context()
-
-            if is_query_off_topic_local(chat_req.message):
-                fallback_text = (
-                    "I am your Chief of Staff and NexTask productivity companion. "
-                    "I can only assist you with project tasks, goals, calendar events, emails, and dashboard productivity. "
-                    "Let's focus on your pending tasks."
-                )
-            elif (
-                "reply" in user_input
-                or "draft" in user_input
-                or "sarah" in user_input
-                or "email" in user_input
-            ):
-                from agents.inbox_triage import SIMULATED_EMAILS
-
-                matching_email = None
-                for e in SIMULATED_EMAILS:
-                    if (
-                        "sarah" in user_input
-                        and "sarah" in e["from"].lower()
-                        or "latency" in user_input
-                        and "latency" in e["subject"].lower()
-                        or "report" in user_input
-                        and "report" in e["subject"].lower()
-                    ):
-                        matching_email = e
-                        break
-
-                if matching_email:
-                    sender = matching_email["from"]
-                    subject = matching_email["subject"]
-                    body = matching_email["body"]
-                    if "latency" in subject.lower() or "latency" in body.lower():
-                        draft = (
-                            f"Subject: Re: {subject}\n\n"
-                            f"Hi Sarah,\n\n"
-                            f"Thanks for raising this. I've noted the P99 latency increase to 4.2 seconds in the OAuth login flow. "
-                            f"I'm checking the OAuth code verifier state and database session pools. We will deploy a hotfix shortly to resolve it.\n\n"
-                            f"Best regards,\n[Your Name]"
-                        )
-                    elif "report" in subject.lower() or "report" in body.lower():
-                        draft = (
-                            f"Subject: Re: {subject}\n\n"
-                            f"Hi Sarah,\n\n"
-                            f"Thanks for the reminder. I am finalizing my section on regional performance (revenue breakdown and cost analysis) "
-                            f"and will send it over before the 5 PM EOD Thursday deadline.\n\n"
-                            f"Best,\n[Your Name]"
-                        )
-                    else:
-                        draft = (
-                            f"Subject: Re: {subject}\n\n"
-                            f"Hi,\n\n"
-                            f"Thanks for your email regarding '{subject}'. I have received your request and am looking into it. "
-                            f"I will follow up with you as soon as I have an update.\n\n"
-                            f"Best regards,\n[Your Name]"
-                        )
-                    fallback_text = f"Here is a draft reply for {sender} regarding '{subject}':\n\n{draft}"
-                else:
-                    fallback_text = (
-                        "I can help you draft a reply. Which email or sender would you like me to respond to? "
-                        "You can specify a name or subject from your inbox."
-                    )
-            elif (
-                "predict" in user_input
-                or "ship" in user_input
-                or "velocity" in user_input
-            ):
-                from agents.analytics import ProductivityTrendDetector
-
-                tasks = store.get_all_tasks()
-                trends = ProductivityTrendDetector.detect_trends_and_anomalies(tasks)
-                velocity = trends.get("weekly_velocity", 0)
-                avg_completions = trends.get("average_completions_per_day", 0.0)
-                pending_count = len([t for t in tasks if not t.get("completed")])
-                if velocity > 0:
-                    days_needed = pending_count / max(0.1, avg_completions)
-                    on_track = days_needed <= 4.0
-                    confidence = max(50, min(95, int(100 - (days_needed * 8))))
-                    status = "on track" if on_track else "at risk"
-                    fallback_text = (
-                        f"Based on your velocity model ({velocity} completions/week, average {avg_completions:.1f} tasks/day), "
-                        f"your timeline to ship by Friday is currently {status}. With {pending_count} pending tasks, "
-                        f"we predict a {confidence}% confidence level of shipping successfully."
-                    )
-                else:
-                    fallback_text = (
-                        f"You currently have {pending_count} pending tasks. "
-                        f"I don't have enough completion history to run the velocity model yet, "
-                        f"but completing 1-2 tasks today will establish a baseline streak."
-                    )
-            elif (
-                "schedule" in user_input
-                or "calendar" in user_input
-                or "meeting" in user_input
-            ):
-                pending_tasks = [
-                    t for t in store.get_all_tasks() if not t.get("completed")
-                ]
-                task_str = ", ".join(
-                    [
-                        f"{t['title']} ({t.get('estimated_hours', 2)}h)"
-                        for t in pending_tasks[:3]
-                    ]
-                )
-                fallback_text = (
-                    f"I can see your schedule. You have {len(pending_tasks)} pending tasks including {task_str}. "
-                    f"Would you like me to help reschedule meetings or block focus time?"
-                )
-            elif (
-                "email" in user_input or "inbox" in user_input or "triage" in user_input
-            ):
-                triage = store.get_triage_result()
-                if triage:
-                    fallback_text = (
-                        f"Inbox triage found {triage.get('emails_analyzed', 0)} emails "
-                        f"and {triage.get('action_items_found', 0)} action items. "
-                        f"Run a new triage to get the latest."
-                    )
-                else:
-                    fallback_text = (
-                        "I haven't run an inbox triage yet. Click 'AI Triage' in the inbox panel "
-                        "or I can run it for you now."
-                    )
-            elif (
-                "brief" in user_input
-                or "summary" in user_input
-                or "today" in user_input
-            ):
-                pending_tasks = [
-                    t for t in store.get_all_tasks() if not t.get("completed")
-                ]
-                alerts = store.get_all_alerts()
-                fallback_text = (
-                    f"Here's your status: {len(pending_tasks)} pending tasks, "
-                    f"{len(alerts)} active alerts. "
-                    f"Your project context: {task_context[:300]}"
-                )
-            else:
-                fallback_text = (
-                    f"I received your request. The Gemini API is currently offline — "
-                    f"I'm operating with local data. I can see {task_context[:200]}... "
-                    f"How would you like me to help?"
-                )
-
+            fallback_text = _local_reply(chat_req.message)
             store.append_chat("assistant", fallback_text)
             return {"response": fallback_text, "demo": True}
 
@@ -1066,7 +1068,9 @@ async def voice_websocket(websocket: WebSocket):
     into the Gemini prompt so responses are task-aware.
     """
     client = get_gemini_client()
-    store.update_agent_status("voice", "WebSocket session opened", "listening")
+    store.update_agent_status(
+        "voice", "Ready" if client else "Needs a Gemini API key", "idle"
+    )
     await live_api_handler.handle_voice_websocket(websocket, client, store_module=store)
     store.update_agent_status("voice", "WebSocket session closed", "idle")
 

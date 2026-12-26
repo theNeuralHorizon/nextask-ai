@@ -6,7 +6,7 @@ export interface AlertItem {
   id: string;
   title: string;
   description: string;
-  category: "calendar" | "goal" | "task" | "critical" | "warning";
+  category: "calendar" | "goal" | "task" | "critical" | "warning" | "productivity";
   actionLabel?: string;
 }
 

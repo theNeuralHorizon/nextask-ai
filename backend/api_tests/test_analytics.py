@@ -29,7 +29,7 @@ client = TestClient(app, headers={"X-Session-Id": SESSION_ID})
 
 def test_task_sanitizer_heuristics():
     """Verify TaskSanitizer cleans text and correctly imputes estimated hours from keywords."""
-    # 1. Escaping and cleaning
+    # 1. Cleaning. Text stays as typed, because the frontend escapes it on display.
     data = {
         "title": "  <b>Urgent</b> task  ",
         "description": "  <script>alert('hack')</script> details  ",
@@ -39,11 +39,8 @@ def test_task_sanitizer_heuristics():
     result = TaskSanitizer.sanitize_and_impute(data)
     cleaned = result["cleaned_task"]
 
-    assert cleaned["title"] == "&lt;b&gt;Urgent&lt;/b&gt; task"
-    assert (
-        cleaned["description"]
-        == "&lt;script&gt;alert(&#x27;hack&#x27;)&lt;/script&gt; details"
-    )
+    assert cleaned["title"] == "<b>Urgent</b> task"
+    assert cleaned["description"] == "<script>alert('hack')</script> details"
     assert cleaned["priority"] == "medium"  # defaulted from invalid
     assert result["data_quality_score"] == 100  # no warnings based on length/deadline
 
@@ -269,7 +266,7 @@ def test_task_creation_sanitization_integration():
         new_task = response.json()
 
         # Check text sanitization and hour imputation (report keyword -> 6.0 hours)
-        assert new_task["title"] == "&lt;b&gt;FastAPI&lt;/b&gt; report"
+        assert new_task["title"] == "<b>FastAPI</b> report"
         assert new_task["estimated_hours"] == 6.0
         assert new_task["priority"] == "critical"
     finally:

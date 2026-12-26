@@ -133,39 +133,29 @@ _tasks: dict[str, dict] = {
 # --------------------------------------------------------------------------- #
 # Calendar / Free-time Store (simulates Google Calendar data)
 # --------------------------------------------------------------------------- #
-def _get_event_time(hour: int, minute: int, day_offset: int = 0) -> datetime:
-    now = datetime.now()
-    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if day_offset == 0 and target < now:
-        target += timedelta(days=1)
-    elif day_offset > 0:
-        target += timedelta(days=day_offset)
-    return target
+def _demo_calendar(clock_shift: timedelta) -> list[dict]:
+    """Three meetings, at sensible hours on the visitor's own clock."""
+    today = datetime.now() + clock_shift
 
+    def event(event_id, title, hour, minutes, is_flexible, day_offset=0):
+        start = today.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if day_offset == 0 and start < today:
+            day_offset = 1
+        start += timedelta(days=day_offset) - clock_shift
+        return {
+            "id": event_id,
+            "title": title,
+            "start": start.isoformat(),
+            "end": (start + timedelta(minutes=minutes)).isoformat(),
+            "is_flexible": is_flexible,
+        }
 
-_calendar_events: list[dict] = [
-    {
-        "id": "cal-1",
-        "title": "Engineering Standup",
-        "start": _get_event_time(10, 0, 0).isoformat(),
-        "end": _get_event_time(10, 30, 0).isoformat(),
-        "is_flexible": True,
-    },
-    {
-        "id": "cal-2",
-        "title": "Marketing Review Sync",
-        "start": _get_event_time(14, 0, 0).isoformat(),
-        "end": _get_event_time(15, 0, 0).isoformat(),
-        "is_flexible": True,
-    },
-    {
-        "id": "cal-3",
-        "title": "Client Presentation",
-        "start": _get_event_time(11, 0, 1).isoformat(),
-        "end": _get_event_time(12, 0, 1).isoformat(),
-        "is_flexible": False,
-    },
-]
+    return [
+        event("cal-1", "Engineering Standup", 10, 30, True),
+        event("cal-2", "Marketing Review Sync", 14, 60, True),
+        event("cal-3", "Client Presentation", 11, 60, False, day_offset=1),
+    ]
+
 
 # --------------------------------------------------------------------------- #
 # Goal Store
@@ -238,10 +228,32 @@ MAX_SESSIONS = 1000
 _SESSION_ID = re.compile(r"[0-9a-f]{64}")
 
 
-def _new_session() -> SimpleNamespace:
+# The demo dates above are relative to this moment.
+_started_at = datetime.now()
+
+
+def _demo_tasks() -> dict[str, dict]:
+    """The demo tasks, dated from now rather than from when the server started."""
+    uptime = datetime.now() - _started_at
+    tasks = deepcopy(_tasks)
+    for task in tasks.values():
+        for key in ("deadline", "created_at"):
+            task[key] = (datetime.fromisoformat(task[key]) + uptime).isoformat()
+        if not task["completed"]:
+            deadline = datetime.fromisoformat(task["deadline"])
+            task["deadline_label"] = deadline.strftime("%A, %B %d")
+    return tasks
+
+
+def _new_session(utc_offset: timedelta | None = None) -> SimpleNamespace:
+    # How far the visitor's clock is ahead of the server's.
+    clock_shift = timedelta(0)
+    if utc_offset is not None:
+        clock_shift = utc_offset - datetime.now().astimezone().utcoffset()
     return SimpleNamespace(
-        tasks=deepcopy(_tasks),
-        calendar_events=deepcopy(_calendar_events),
+        clock_shift=clock_shift,
+        tasks=_demo_tasks(),
+        calendar_events=_demo_calendar(clock_shift),
         goals=deepcopy(_goals),
         agent_status=deepcopy(_agent_status),
         activity_log=deepcopy(_activity_log),
@@ -267,15 +279,15 @@ _sessions: OrderedDict[str, SimpleNamespace] = OrderedDict()
 _current_session: ContextVar[SimpleNamespace] = ContextVar("current_session")
 
 
-def use_session(session_id: str | None):
+def use_session(session_id: str | None, utc_offset: timedelta | None = None):
     """Select the visitor's session for the current request.
 
     Without a valid id the visitor gets fresh demo data that is not kept.
     """
     if not session_id or not _SESSION_ID.fullmatch(session_id):
-        _current_session.set(_new_session())
+        _current_session.set(_new_session(utc_offset))
         return
-    session = _sessions.get(session_id) or _new_session()
+    session = _sessions.get(session_id) or _new_session(utc_offset)
     _sessions[session_id] = session
     _sessions.move_to_end(session_id)
     while len(_sessions) > MAX_SESSIONS:
@@ -313,9 +325,10 @@ def create_task(
     estimated_hours: float,
     priority: str,
     actual_hours_spent: float | None = None,
+    deadline: datetime | None = None,
 ) -> dict:
     task_id = f"task-{uuid.uuid4().hex[:8]}"
-    deadline_dt = datetime.now() + timedelta(days=1)
+    deadline_dt = deadline or datetime.now() + timedelta(days=1)
     task = {
         "id": task_id,
         "title": title,
@@ -370,6 +383,10 @@ def update_goal_progress(goal_id: str, delta: int) -> dict | None:
     return None
 
 
+def on_visitor_clock(iso: str) -> datetime:
+    return datetime.fromisoformat(iso) + _session().clock_shift
+
+
 def get_calendar_events() -> list[dict]:
     return _session().calendar_events
 
@@ -378,13 +395,71 @@ def get_flexible_events() -> list[dict]:
     return [e for e in _session().calendar_events if e.get("is_flexible")]
 
 
+_SLOT = timedelta(minutes=30)
+WORKDAY_HOURS = range(8, 20)
+
+
+def schedule_focus_blocks(task_id: str) -> list[dict]:
+    """Book the task's estimated hours into free calendar time before its deadline.
+
+    An overdue task gets the first free time in the next two days. Returns the new
+    events, which cover less than the estimate when there is not enough free time.
+    """
+    task = _session().tasks[task_id]
+    events = _session().calendar_events
+    now = datetime.now()
+    deadline = datetime.fromisoformat(task["deadline"])
+    if deadline <= now:
+        deadline = now + timedelta(days=2)
+
+    busy = [
+        (datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"]))
+        for e in events
+    ]
+    slot = now.replace(minute=0, second=0, microsecond=0)
+    while slot < now:
+        slot += _SLOT
+
+    blocks: list[list[datetime]] = []
+    remaining = timedelta(hours=task["estimated_hours"])
+    while remaining > timedelta(0) and slot + _SLOT <= deadline:
+        end = slot + _SLOT
+        in_workday = (slot + _session().clock_shift).hour in WORKDAY_HOURS
+        if in_workday and not any(slot < e and end > s for s, e in busy):
+            if blocks and blocks[-1][1] == slot:
+                blocks[-1][1] = end
+            else:
+                blocks.append([slot, end])
+            remaining -= _SLOT
+        slot = end
+
+    booked = [
+        {
+            "id": f"focus-{uuid.uuid4().hex[:8]}",
+            "title": f"Focus: {task['title']}",
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "is_flexible": False,
+            "task_id": task_id,
+        }
+        for start, end in blocks
+    ]
+    events.extend(booked)
+    # The booked hours now count as busy, which must not raise a new alert for this task.
+    task["alerted"] = True
+    return booked
+
+
 def get_all_alerts() -> list[dict]:
-    # Dynamic Sentinel alerts derived from tasks
-    tasks = get_all_tasks()
+    # Dynamic Sentinel alerts derived from unfinished tasks. A task the sentinel has
+    # already raised an alert for does not get a second one.
+    alerted = {a.get("task_id") for a in _session().alerts.values()}
+    tasks = [
+        t for t in get_all_tasks() if not t.get("completed") and t["id"] not in alerted
+    ]
     risks = []
 
     for t in tasks:
-        # Check if the task is completed in the UI context (since hist-1 to hist-6 are completed in store but active in UI, we check all of them!)
         # Calculate hours until due
         try:
             deadline_dt = datetime.fromisoformat(t["deadline"])
@@ -401,10 +476,10 @@ def get_all_alerts() -> list[dict]:
                     {
                         "id": alert_id,
                         "title": f"{t['title']} is overdue",
-                        "description": f"{hours_late}h past deadline. Reschedule or escalate immediately.",
+                        "description": f"{hours_late}h past deadline. Book time for it now.",
                         "category": "critical",
-                        "actionLabel": "Fix",
-                        "taskId": t["id"],
+                        "actionLabel": "Book focus time",
+                        "task_id": t["id"],
                     }
                 )
         # Due within 24h with effort >= 3h
@@ -416,10 +491,10 @@ def get_all_alerts() -> list[dict]:
                     {
                         "id": alert_id,
                         "title": f"Deadline crunch: {t['title']}",
-                        "description": f"{t['estimated_hours']}h effort, {hours_rem}h remaining. Block focus time now.",
+                        "description": f"{t['estimated_hours']}h effort, {hours_rem}h remaining. Book focus time now.",
                         "category": "warning",
-                        "actionLabel": "Fix",
-                        "taskId": t["id"],
+                        "actionLabel": "Book focus time",
+                        "task_id": t["id"],
                     }
                 )
 
@@ -449,7 +524,13 @@ def add_alert(alert: dict) -> dict:
 
 def dismiss_alert(alert_id: str) -> bool:
     _session().alerts_dismissed.add(alert_id)
-    _session().alerts.pop(alert_id, None)
+    alert = _session().alerts.pop(alert_id, None)
+    task = get_task((alert or {}).get("task_id") or "")
+    if task:
+        # Otherwise the same risk would come straight back as a computed one.
+        overdue = datetime.fromisoformat(task["deadline"]) < datetime.now()
+        kind = "risk" if overdue else "risk-effort"
+        _session().alerts_dismissed.add(f"{kind}-{task['id']}")
     return True
 
 

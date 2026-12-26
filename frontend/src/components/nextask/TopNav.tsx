@@ -42,8 +42,6 @@ export function TopNav({
         <div className="hidden sm:flex items-center gap-3 text-[10px] font-medium text-muted-foreground uppercase tracking-[0.18em]">
           <span>System Active</span>
           <span className="text-dim">/</span>
-          <span>Mid-Day Cycle</span>
-          <span className="text-dim">/</span>
           <span className="font-mono normal-case tracking-tight">{time}</span>
         </div>
       </div>

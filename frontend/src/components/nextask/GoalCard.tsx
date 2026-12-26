@@ -33,10 +33,10 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
   const titleLower = goal.title.toLowerCase();
   if (titleLower.includes("thesis") || titleLower.includes("project")) {
     category = "Infrastructure";
-    meta = `Due by ${goal.targetDate} · 4 milestones remaining`;
+    meta = `Due by ${goal.targetDate}`;
   } else if (titleLower.includes("python") || titleLower.includes("learn") || titleLower.includes("api")) {
     category = "Performance";
-    meta = `Due by ${goal.targetDate} · Daily milestone`;
+    meta = `Due by ${goal.targetDate}`;
   } else if (titleLower.includes("focus") || titleLower.includes("habit")) {
     category = "Productivity";
     meta = "Continuous daily habit streak";
@@ -51,7 +51,7 @@ export function GoalCard({ goal, delay = 0, onLogProgress }: GoalCardProps) {
 
   return (
     <div
-      className="bg-surface/50 p-5 rounded-2xl ring-1 ring-white/5 flex flex-col justify-between h-40 hover:ring-white/10 hover:bg-surface/60 transition-all duration-300 anim-slide-in-up group"
+      className="bg-surface/50 p-5 rounded-2xl ring-1 ring-white/5 flex flex-col justify-between min-h-40 hover:ring-white/10 hover:bg-surface/60 transition-all duration-300 anim-slide-in-up group"
       style={{ animationDelay: `${delay}ms` }}
     >
       <div className="flex justify-between items-start">

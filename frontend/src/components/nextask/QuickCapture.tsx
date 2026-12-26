@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { formatDue, parseDue } from "@/lib/due";
 
-const PARSE_HINTS = [
-  { match: /tomorrow/i, chip: "tomorrow 09:00" },
-  { match: /eod|tonight/i, chip: "today 18:00" },
-  { match: /next week/i, chip: "next Mon 09:00" },
-  { match: /urgent|asap|critical/i, chip: "priority: critical" },
-];
+const URGENT = /urgent|asap|critical/i;
 
 interface QuickCaptureProps {
   onOpenPalette: () => void;
-  onAddTask: (title: string, description: string, hours: number, priority: "critical" | "high" | "medium" | "low") => Promise<void>;
+  onAddTask: (title: string, description: string, hours: number, priority: "critical" | "high" | "medium" | "low", due?: Date) => Promise<void>;
 }
 
 export function QuickCapture({ onOpenPalette, onAddTask }: QuickCaptureProps) {
@@ -30,18 +26,19 @@ export function QuickCapture({ onOpenPalette, onAddTask }: QuickCaptureProps) {
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const chips = PARSE_HINTS.filter((p) => p.match.test(v)).map((p) => p.chip);
+  const due = parseDue(v);
+  const chips = [due && formatDue(due), URGENT.test(v) && "priority: critical"].filter(Boolean) as string[];
 
   const submit = async () => {
     if (!v.trim() || isSubmitting) return;
     setIsSubmitting(true);
     try {
       let priority: "critical" | "high" | "medium" | "low" = "medium";
-      if (/urgent|asap|critical/i.test(v)) {
+      if (URGENT.test(v)) {
         priority = "critical";
       }
       
-      await onAddTask(v, "Captured via Quick Capture Bar", 1.5, priority);
+      await onAddTask(v, "Captured via Quick Capture Bar", 1.5, priority, due ?? undefined);
       
       setFlash(true);
       setV("");

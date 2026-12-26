@@ -1,43 +1,30 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/lib/api";
+import type { Task } from "./TaskList";
 
-export function FocusMode({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [seconds, setSeconds] = useState(25 * 60);
+interface FocusModeProps {
+  task?: Task;
+  minutes: number;
+  onClose: () => void;
+}
+
+export function FocusMode({ task, minutes, onClose }: FocusModeProps) {
+  const total = minutes * 60;
+  const [seconds, setSeconds] = useState(total);
   const [running, setRunning] = useState(true);
-  const [taskName, setTaskName] = useState("Deep Work");
-  const [taskMeta, setTaskMeta] = useState("Focus block");
 
   useEffect(() => {
-    if (open) {
-      setSeconds(25 * 60);
-      setRunning(true);
-      // Fetch the highest priority task for display
-      apiFetch("/api/tasks").then(r => r.ok && r.json()).then(tasks => {
-        if (tasks && tasks.length > 0) {
-          const pending = tasks.filter((t: any) => !t.completed);
-          if (pending.length > 0) {
-            const top = pending.sort((a: any, b: any) => {
-              const pri: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
-              return (pri[a.priority] || 2) - (pri[b.priority] || 2);
-            })[0];
-            setTaskName(top.title);
-            setTaskMeta(`${top.estimated_hours}h · ${top.priority} priority`);
-          }
-        }
-      }).catch(() => {});
-    }
-  }, [open]);
+    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
 
   useEffect(() => {
-    if (!open || !running) return;
+    if (!running) return;
     const t = setInterval(() => setSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
-  }, [open, running]);
+  }, [running]);
 
-  if (!open) return null;
-
-  const total = 25 * 60;
   const pct = ((total - seconds) / total) * 100;
   const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
   const ss = String(seconds % 60).padStart(2, "0");
@@ -63,8 +50,8 @@ export function FocusMode({ open, onClose }: { open: boolean; onClose: () => voi
       <div className="text-center space-y-10">
         <div className="space-y-2">
           <p className="text-[11px] font-mono uppercase tracking-[0.3em] text-dim">Current Block</p>
-          <h2 className="text-2xl font-medium">{taskName}</h2>
-          <p className="text-sm text-muted-foreground">{taskMeta}</p>
+          <h2 className="text-2xl font-medium">{task?.title ?? "Deep Work"}</h2>
+          <p className="text-sm text-muted-foreground">{task ? `${task.estimatedHours}h · ${task.priority} priority` : `${minutes} minute block`}</p>
         </div>
 
         <div className="relative size-[320px] mx-auto">
@@ -103,17 +90,11 @@ export function FocusMode({ open, onClose }: { open: boolean; onClose: () => voi
             {running ? "Pause" : "Resume"}
           </button>
           <button
-            onClick={() => setSeconds(25 * 60)}
+            onClick={() => setSeconds(total)}
             className="px-5 py-2 bg-surface ring-1 ring-white/10 text-xs font-semibold rounded-lg text-muted-foreground hover:text-foreground"
           >
             Reset
           </button>
-        </div>
-
-        <div className="flex items-center justify-center gap-6 text-[10px] font-mono uppercase tracking-[0.2em] text-dim">
-          <span>· Slack muted</span>
-          <span>· Calendar holds</span>
-          <span>· Notifications paused</span>
         </div>
       </div>
     </div>

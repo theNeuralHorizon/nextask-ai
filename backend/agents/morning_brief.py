@@ -53,6 +53,8 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
             "high_priority_tasks": len(high_tasks),
             "active_alerts": len(active_alerts),
             "goals_at_risk": len(low_progress_goals),
+            "completed_tasks": len(all_tasks) - len(pending_tasks),
+            "longest_streak": store.compute_streak()["streak_days"],
         },
         "analytics": {
             "accuracy_score": variance_data.get("accuracy_score", 100.0),
@@ -167,7 +169,7 @@ Generate a morning brief in this EXACT markdown layout. Do not add any conversat
 - **[Task Title]** · [X]h effort · **OVERDUE** · needs immediate attention
 
 ### ✅ Momentum
-4-day streak active. 2 tasks completed since last session. Inbox cleared 3 commitments.
+{_momentum(brief_data)}
 
 ### 🎯 Recommended execution order
 1. Block 9–11 AM for [Task Title] (peak cognitive window)
@@ -186,6 +188,14 @@ Context:
     return response.text.strip()
 
 
+def _momentum(brief_data: dict) -> str:
+    metrics = brief_data["metrics"]
+    return (
+        f"{metrics['completed_tasks']} tasks completed. "
+        f"Longest goal streak: {metrics['longest_streak']} days."
+    )
+
+
 def _mock_narrative(brief_data: dict) -> str:
     """Generate a structured mock narrative for demo mode matching Vibe2Ship template."""
     from store import get_all_tasks
@@ -197,7 +207,7 @@ def _mock_narrative(brief_data: dict) -> str:
 
     # Filter overdue & tight deadline
     at_risk = []
-    for t in tasks:
+    for t in pending:
         try:
             deadline_dt = datetime.fromisoformat(t["deadline"])
             hours_until_due = (deadline_dt - datetime.now()).total_seconds() / 3600.0
@@ -251,7 +261,7 @@ def _mock_narrative(brief_data: dict) -> str:
 {at_risk_section}
 
 ### ✅ Momentum
-4-day streak active. 2 tasks completed since last session. Inbox cleared 3 commitments.
+{_momentum(brief_data)}
 
 ### 🎯 Recommended execution order
 {order_section}"""

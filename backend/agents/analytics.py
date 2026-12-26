@@ -4,7 +4,6 @@ Implements TaskSanitizer, VarianceAnalyzer, and ProductivityTrendDetector
 using only Python standard library to ensure seamless CI/CD execution.
 """
 
-import html
 import statistics
 import uuid
 from datetime import datetime, timedelta
@@ -18,10 +17,10 @@ class TaskSanitizer:
 
     @staticmethod
     def sanitize_text(text: str) -> str:
-        """Strip whitespaces and escape HTML special characters."""
+        """Strip whitespace. The frontend escapes text when it shows it."""
         if not text:
             return ""
-        return html.escape(text.strip())
+        return text.strip()
 
     @classmethod
     def impute_hours(

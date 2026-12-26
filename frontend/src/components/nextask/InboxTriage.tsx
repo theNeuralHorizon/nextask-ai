@@ -213,7 +213,7 @@ export function InboxTriage({ onAddTask, onRunTriageAgent, isTriaging }: InboxTr
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
           <h3 className="text-[10px] font-semibold text-dim uppercase tracking-[0.2em]">
-            INBOX · {items.length} unread
+            INBOX · {items.filter((it) => !it.read).length} unread
           </h3>
           <p className="text-[9px] text-dim font-mono">
             {isLoading ? "Scanning…" : `${items.length} item${items.length !== 1 ? "s" : ""} detected`}

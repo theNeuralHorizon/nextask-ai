@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/lib/api";
 
 type Block = {
   id: string;
@@ -9,7 +8,6 @@ type Block = {
   end: number;
   tone: "accent" | "warn" | "critical" | "dim" | "success";
 };
-
 
 
 const TONE_MAP: Record<string, Block["tone"]> = {
@@ -32,82 +30,44 @@ const TONE_BG: Record<Block["tone"], string> = {
   success: "bg-success/30 ring-success/40",
 };
 
-const defaultBlocks: Block[] = [
-  { id: "def-1", label: "Q3 Financial Analysis", start: 14, end: 16, tone: "accent" },
-  { id: "def-2", label: "Team standup", start: 16.5, end: 17, tone: "success" },
-  { id: "def-3", label: "Slide deck prep", start: 19, end: 21, tone: "accent" },
-  { id: "def-4", label: "Budget review — deadline buffer", start: 22, end: 23, tone: "warn" },
-];
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+}
 
-export function DayTimeline() {
-  const [blocks, setBlocks] = useState<Block[]>(defaultBlocks);
-  const [nowPct, setNowPct] = useState(0);
-  const [timelineWindow, setTimelineWindow] = useState({ start: 8, end: 19 });
+const START = 8;
+const END = 20;
+const SPAN = END - START;
+
+const hourOf = (d: Date) => d.getHours() + d.getMinutes() / 60;
+
+function toBlock(e: CalendarEvent): Block {
+  const title = e.title.toLowerCase();
+  const tone = title.startsWith("focus:")
+    ? "accent"
+    : (Object.entries(TONE_MAP).find(([key]) => title.includes(key))?.[1] ?? TONE_MAP.default);
+  return { id: e.id, label: e.title, start: hourOf(new Date(e.start)), end: hourOf(new Date(e.end)), tone };
+}
+
+export function DayTimeline({ events }: { events: CalendarEvent[] }) {
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const calcWindow = () => {
-      // Set static work-hours window (8 AM to 12 PM) so all suggested focus blocks are visible
-      setTimelineWindow({ start: 8, end: 24 });
-    };
-    calcWindow();
-    const t = setInterval(calcWindow, 60_000);
+    const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
   }, []);
 
-  const START = timelineWindow.start;
-  const END = timelineWindow.end;
-  const SPAN = END - START;
-
-  useEffect(() => {
-    const fetchEvents = async () => {
-      try {
-        const res = await apiFetch("/api/calendar/events");
-        if (res.ok) {
-          const events = await res.json();
-          const mapped: Block[] = events
-            .filter((e: any) => {
-              const evDate = new Date(e.start).toDateString();
-              const todayDate = new Date().toDateString();
-              return evDate === todayDate;
-            })
-            .map((e: any) => {
-              const startH = new Date(e.start).getHours() + new Date(e.start).getMinutes() / 60;
-              const endH = new Date(e.end).getHours() + new Date(e.end).getMinutes() / 60;
-              const titleLower = e.title.toLowerCase();
-              let tone: Block["tone"] = "accent";
-              for (const [key, t] of Object.entries(TONE_MAP)) {
-                if (titleLower.includes(key)) { tone = t; break; }
-              }
-              return { id: e.id, label: e.title, start: startH, end: endH, tone };
-            });
-          const merged = [...defaultBlocks, ...mapped];
-          const unique = merged.reduce((acc: Block[], current) => {
-            const x = acc.find(item => item.label === current.label && item.start === current.start);
-            if (!x) return acc.concat([current]);
-            return acc;
-          }, []);
-          setBlocks(unique);
-        } else {
-          setBlocks(defaultBlocks);
-        }
-      } catch {
-        setBlocks(defaultBlocks);
-      }
-    };
-    fetchEvents();
-  }, []);
-
-  useEffect(() => {
-    const calc = () => {
-      const d = new Date();
-      const h = d.getHours() + d.getMinutes() / 60;
-      const p = Math.max(0, Math.min(100, ((h - START) / SPAN) * 100));
-      setNowPct(p);
-    };
-    calc();
-    const t = setInterval(calc, 30_000);
-    return () => clearInterval(t);
-  }, [START, SPAN]);
+  // Once today has nothing left, tomorrow is the useful day to show.
+  const today = now.toDateString();
+  const showToday = events.some((e) => new Date(e.start).toDateString() === today && new Date(e.end) > now);
+  const shownDay = new Date(now);
+  if (!showToday) shownDay.setDate(shownDay.getDate() + 1);
+  const blocks = events
+    .filter((e) => new Date(e.start).toDateString() === shownDay.toDateString())
+    .map(toBlock);
+  const nowPct = showToday ? ((hourOf(now) - START) / SPAN) * 100 : -1;
 
   const hours = Array.from({ length: SPAN + 1 }, (_, i) => START + i);
 
@@ -115,7 +75,7 @@ export function DayTimeline() {
     <section className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Day Timeline · {String(START).padStart(2, "0")}:00 → {String(END).padStart(2, "0")}:00
+          {showToday ? "Today" : "Tomorrow"} · {String(START).padStart(2, "0")}:00 → {String(END).padStart(2, "0")}:00
         </h2>
         <span className="text-[10px] font-mono text-dim">{blocks.length} block{blocks.length !== 1 ? "s" : ""} scheduled</span>
       </div>

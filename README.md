@@ -18,6 +18,12 @@
 
 ---
 
+![The dashboard after booking focus time for a task at risk: the brief, today's timeline with the new focus block, and the inbox](docs/dashboard.png)
+
+*Demo data, running without a Gemini key.*
+
+---
+
 ## ✨ The Hackathon Mandate & Our Paradigm Shift
 **Vibe2Ship Problem Statement #1** tasks developers with engineering an **AI-powered productivity companion** featuring intelligent task prioritization, automated scheduling, goal tracking, multimodal voice integration, and proactive "last-minute lifesaver" functionality to prevent operational failures before they manifest.
 
@@ -73,7 +79,7 @@ NexTask uses a serverless, decoupled architecture deployed on **Google Cloud** t
 - **Mathematical Risk Evaluator**: The Sentinel monitors your task list in the background. It evaluates tasks based on:
   $$\text{Hours Until Due} < 0 \implies \text{Overdue Alert (Critical Red)}$$
   $$\text{Hours Until Due} < 24\text{h} \land \text{Estimated Hours} \ge 3\text{h} \implies \text{Deadline Crunch (Warning Yellow)}$$
-- **Dynamic Mitigation**: When a crunch is detected, the UI prompts one-click mitigation cards (e.g., rescheduling calendar conflicts to make room).
+- **Dynamic Mitigation**: When a crunch is detected, one click books the task's hours into free time before its deadline, in the calendar inside NexTask. It does not write to Google Calendar.
 
 ### 2. Automated Inbox Triage Agent
 - **Commitment Extraction**: A dedicated agent scans email content, utilizes Gemini structured JSON models to analyze commitments, generates a data card with colored initials avatars, and automatically imports email commitments as active tasks in the dashboard.
@@ -107,8 +113,8 @@ NexTask uses a serverless, decoupled architecture deployed on **Google Cloud** t
 
 ### 1. Prerequisites
 - Python 3.12+
-- Node.js 20+
-- A Gemini API Key ([Get one free in Google AI Studio](https://aistudio.google.com/))
+- Node.js 22+
+- Optional: a Gemini API Key. Without one the app runs on demo data with simpler replies, and voice is off ([Get one free in Google AI Studio](https://aistudio.google.com/))
 
 ### 2. Backend Installation
 ```bash
@@ -138,8 +144,11 @@ python -m ruff format --check backend/
 # Run Python API tests
 python -m pytest backend/api_tests/ -v
 
-# Run Frontend lint check
-npx oxlint frontend/src/
+# Run Frontend lint check, tests and type check
+cd frontend
+npm run lint
+npm test
+npm run build
 ```
 
 ---
