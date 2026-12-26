@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 
 from agents.due_date import parse_due_date
+from gemini import GEMINI_MODEL
 
 # Simulated Gmail inbox — representative emails a busy professional receives
 SIMULATED_EMAILS = [
@@ -119,7 +120,7 @@ EMAILS:
             from google.genai import types
 
             response = gemini_client.models.generate_content(
-                model="gemini-2.5-flash",
+                model=GEMINI_MODEL,
                 contents=[
                     types.Content(
                         role="user", parts=[types.Part.from_text(text=prompt)]

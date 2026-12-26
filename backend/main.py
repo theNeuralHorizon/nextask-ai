@@ -263,6 +263,7 @@ def get_gemini_client():
 # Import store, agents, and voice handler after app configuration
 import store
 from agents import deadline_sentinel, inbox_triage, morning_brief
+from gemini import GEMINI_MODEL
 from voice import live_api_handler
 
 
@@ -703,9 +704,9 @@ async def chat_proxy(
         # Build live project context
         task_context = _build_project_context()
 
-        # Generate response from Gemini 2.5 Flash
+        # Generate response from Gemini
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=GEMINI_MODEL,
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=(
@@ -724,7 +725,6 @@ async def chat_proxy(
                     "3. STYLE: Be warm, professional, concise (2-3 sentences), and action-oriented.\n\n"
                     f"USER'S PRODUCTIVITY CONTEXT:\n{task_context}"
                 ),
-                temperature=0.4,
             ),
         )
 
@@ -748,6 +748,7 @@ async def chat_proxy(
             or "not found" in err_msg.lower()
         )
         if is_fallback_case:
+            print(f"Chat: Gemini failed, answering from stored data: {e}")
             fallback_text = _local_reply(chat_req.message)
             store.append_chat("assistant", fallback_text)
             return {"response": fallback_text, "demo": True}
@@ -1058,7 +1059,7 @@ async def voice_websocket(websocket: WebSocket):
     WebSocket endpoint for real-time voice interaction.
 
     The client streams raw audio chunks (binary) as the user speaks,
-    then sends {"type": "end_of_speech"} to trigger Gemini 2.0 Flash
+    then sends {"type": "end_of_speech"} to trigger Gemini
     multimodal processing. The AI response text is sent back for
     client-side TTS playback. Task context from the store is injected
     into the Gemini prompt so responses are task-aware.

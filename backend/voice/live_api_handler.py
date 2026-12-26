@@ -2,7 +2,7 @@
 NexTask Voice WebSocket Handler — Gemini Multimodal Audio Bridge
 
 Receives raw audio chunks from the frontend via WebSocket, accumulates
-them, then sends the full audio blob to Gemini 2.0 Flash for multimodal
+them, then sends the full audio blob to Gemini for multimodal
 processing. Returns BOTH the transcribed text (what was heard) and the
 AI's task-aware response, and logs the conversation to chat history.
 """
@@ -12,6 +12,8 @@ import json
 
 from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
+
+from gemini import GEMINI_MODEL
 
 
 def _build_task_context(store_module) -> str:
@@ -154,7 +156,7 @@ async def handle_voice_websocket(
                         )
 
                         response = client.models.generate_content(  # type: ignore[attr-defined]
-                            model="gemini-2.5-flash",
+                            model=GEMINI_MODEL,
                             contents=types.Content(
                                 role="user",
                                 parts=[
@@ -166,7 +168,6 @@ async def handle_voice_websocket(
                                 ],
                             ),
                             config=types.GenerateContentConfig(
-                                temperature=0.7,
                                 max_output_tokens=400,
                             ),
                         )
