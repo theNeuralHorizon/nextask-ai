@@ -9,6 +9,8 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+from gemini import GEMINI_MODEL
+
 
 class TaskSanitizer:
     """
@@ -42,7 +44,7 @@ class TaskSanitizer:
                     f"Respond with ONLY a number (float or int). Example: 3.5"
                 )
                 response = gemini_client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model=GEMINI_MODEL,
                     contents=[
                         types.Content(
                             role="user", parts=[types.Part.from_text(text=prompt)]
