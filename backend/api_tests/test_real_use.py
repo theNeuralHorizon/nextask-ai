@@ -166,6 +166,32 @@ def test_finishing_a_task_does_not_make_up_how_long_it_took(client):
     assert client.get("/api/analytics/variance").json() == before
 
 
+def test_the_hours_a_user_enters_count_towards_the_accuracy(client):
+    before = client.get("/api/analytics/variance").json()
+    task = add_task(client, title="Write the launch post", estimated_hours=2)
+    url = f"/api/tasks/{task['id']}/hours"
+
+    assert client.post(url, json={"hours": 5}).status_code == 409
+    client.post(f"/api/tasks/{task['id']}/complete")
+    # Sent twice, for example after a lost answer: it still counts once.
+    for _ in range(2):
+        assert client.post(url, json={"hours": 5}).status_code == 200
+
+    after = client.get("/api/analytics/variance").json()
+    assert after["total_completed_tasks"] == before["total_completed_tasks"] + 1
+    assert after["critical_deviations"][-1]["actual_hours_spent"] == 5
+    assert client.post("/api/tasks/none/hours", json={"hours": 5}).status_code == 404
+
+
+@pytest.mark.parametrize("hours", [0, -1, 1001, "soon", None])
+def test_impossible_hours_are_refused(client, hours):
+    task = add_task(client)
+    client.post(f"/api/tasks/{task['id']}/complete")
+    url = f"/api/tasks/{task['id']}/hours"
+    assert client.post(url, json={"hours": hours}).status_code == 422
+    assert hours_recorded(client, task["id"]) is None
+
+
 def finished(estimated, actual):
     return {
         "id": "t",

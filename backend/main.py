@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from google import genai
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 
 # Load environment variables from .env file
@@ -235,6 +235,10 @@ class TaskCreate(BaseModel):
     priority: str = "medium"
 
 
+class TaskHours(BaseModel):
+    hours: float = Field(gt=0, le=1000)
+
+
 class GoalProgressUpdate(BaseModel):
     delta: int = 5
 
@@ -408,6 +412,16 @@ def complete_task(task_id: str):
     # Re-run sentinel to update state
     deadline_sentinel.run_sentinel(store)
     return public_task(updated)
+
+
+@app.post("/api/tasks/{task_id}/hours")
+def record_task_hours(task_id: str, spent: TaskHours):
+    task = store.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if not task.get("completed"):
+        raise HTTPException(status_code=409, detail="The task is not finished yet")
+    return public_task(store.update_task(task_id, {"actual_hours_spent": spent.hours}))
 
 
 # --------------------------------------------------------------------------- #

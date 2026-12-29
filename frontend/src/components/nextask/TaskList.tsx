@@ -56,9 +56,68 @@ interface TaskListProps {
   onCompleteTask: (id: string) => Promise<void>;
   onAddTask: (title: string, description: string, hours: number, priority: Priority, due?: Date) => Promise<void>;
   onFocusTask: (task: Task) => void;
+  finishedTask: Task | null;
+  onRecordHours: (hours: number) => Promise<void>;
+  onSkipHours: () => void;
 }
 
-export function TaskList({ tasks, onCompleteTask, onAddTask, onFocusTask }: TaskListProps) {
+/** Starts empty: a filled-in estimate would make every estimate look right. */
+function HoursSpentForm({ task, onSave, onSkip }: {
+  task: Task;
+  onSave: (hours: number) => Promise<void>;
+  onSkip: () => void;
+}) {
+  const [hours, setHours] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    await onSave(Number(hours));
+    setIsSaving(false);
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="p-4 rounded-xl bg-surface/40 ring-1 ring-white/5 flex flex-wrap items-center justify-between gap-3 anim-slide-in-up"
+    >
+      <label htmlFor="hours-spent" className="text-xs text-foreground min-w-0">
+        Done: <span className="font-medium">{task.title}</span>. How many hours did it take?
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          id="hours-spent"
+          type="number"
+          min="0.05"
+          max="1000"
+          step="any"
+          required
+          placeholder="Hours"
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+          className="w-20 bg-background/50 border border-white/5 rounded-md px-2 py-1.5 text-xs text-foreground text-center focus:outline-none focus:border-accent/40"
+        />
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="bg-accent hover:bg-accent/90 text-foreground text-[10px] font-semibold px-4 py-1.5 rounded-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+        >
+          {isSaving ? "Saving..." : "Save"}
+        </button>
+        <button
+          type="button"
+          onClick={onSkip}
+          className="text-[10px] font-semibold text-dim hover:text-foreground px-2 py-1.5 cursor-pointer"
+        >
+          Skip
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function TaskList({ tasks, onCompleteTask, onAddTask, onFocusTask, finishedTask, onRecordHours, onSkipHours }: TaskListProps) {
   const [, force] = useState(0);
   const [showAddForm, setShowAddForm] = useState(false);
   
@@ -175,6 +234,10 @@ export function TaskList({ tasks, onCompleteTask, onAddTask, onFocusTask }: Task
             </button>
           </div>
         </form>
+      )}
+
+      {finishedTask && (
+        <HoursSpentForm key={finishedTask.id} task={finishedTask} onSave={onRecordHours} onSkip={onSkipHours} />
       )}
 
       {/* Task List items */}
