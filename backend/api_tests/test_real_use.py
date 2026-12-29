@@ -3,6 +3,7 @@
 import os
 import sys
 from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,9 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import store
-from main import app
+from agents.analytics import VarianceAnalyzer
+from agents.morning_brief import generate_morning_brief
+from main import _build_project_context, app
 
 
 @pytest.fixture
@@ -146,3 +149,68 @@ def test_demo_replies_answer_the_question(client):
     assert "Q3 Financial Report" in ask("Draft a reply to Sarah Chen")
     assert "Engineering Standup" in ask("What is on my calendar?")
     assert "Q3 Financial Analysis" in ask("What should I do first?")
+
+
+def hours_recorded(client, task_id):
+    store.use_session(client.headers["X-Session-Id"])
+    return store.get_task(task_id)["actual_hours_spent"]
+
+
+def test_finishing_a_task_does_not_make_up_how_long_it_took(client):
+    before = client.get("/api/analytics/variance").json()
+    task = add_task(client, title="Write the launch post")
+
+    assert client.post(f"/api/tasks/{task['id']}/complete").json()["completed"]
+
+    assert hours_recorded(client, task["id"]) is None
+    assert client.get("/api/analytics/variance").json() == before
+
+
+def finished(estimated, actual):
+    return {
+        "id": "t",
+        "title": "Write the report",
+        "completed": True,
+        "estimated_hours": estimated,
+        "actual_hours_spent": actual,
+    }
+
+
+@pytest.mark.parametrize("tasks", [[], [finished(2, None)], [finished(0, 3)]])
+def test_accuracy_is_unknown_without_a_task_to_measure(tasks):
+    result = VarianceAnalyzer.analyze_variance(tasks)
+
+    assert result["total_completed_tasks"] == 0
+    assert result["accuracy_score"] is None
+    assert result["average_variance"] is None
+    assert result["average_variance_percentage"] is None
+
+
+class FakeGemini:
+    """Keeps the prompt that the morning brief sends."""
+
+    def __init__(self):
+        self.models = self
+
+    def generate_content(self, model, contents):
+        self.prompt = contents[0].parts[0].text
+        return SimpleNamespace(text="A brief")
+
+
+@pytest.mark.parametrize(
+    ("actual", "expected"), [(None, "not known yet"), (3, "50.0%")]
+)
+def test_copilot_and_brief_are_told_only_measured_accuracy(client, actual, expected):
+    client.get("/api/tasks")
+    store.use_session(client.headers["X-Session-Id"])
+    store._session().tasks.clear()
+    store._session().tasks["t"] = {**finished(2, actual), "priority": "low"}
+    gemini = FakeGemini()
+
+    brief = generate_morning_brief(store, gemini)
+
+    for prompt in (_build_project_context(), gemini.prompt):
+        assert f"Estimation Accuracy Score: {expected}" in prompt
+        assert "Analytics context unavailable" not in prompt
+        assert "None" not in prompt.split("Estimation Accuracy Score")[1][:200]
+    assert brief["analytics"]["accuracy_score"] == (50.0 if actual else None)

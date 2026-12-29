@@ -57,8 +57,8 @@ def generate_morning_brief(store, gemini_client=None) -> dict:
             "longest_streak": store.compute_streak()["streak_days"],
         },
         "analytics": {
-            "accuracy_score": variance_data.get("accuracy_score", 100.0),
-            "average_variance": variance_data.get("average_variance", 0.0),
+            "accuracy_score": variance_data["accuracy_score"],
+            "average_variance": variance_data["average_variance"],
             "weekly_velocity": trend_data.get("weekly_velocity", 0.0),
             "peak_day": trend_data.get("seasonality", {}).get(
                 "peak_productivity_day", "N/A"
@@ -133,6 +133,8 @@ def _generate_ai_narrative(
     """Generate a rich narrative summary using Gemini 1.5 Pro in exact markdown template structure."""
     from google.genai import types
 
+    from agents.analytics import VarianceAnalyzer
+
     analytics = brief_data.get("analytics", {})
     recs_str = "; ".join(analytics.get("recommendations", []))
 
@@ -150,8 +152,8 @@ Goals at Risk (< 30% progress):
 {chr(10).join([f"  - {g['title']}: {g['progress']}% complete" for g in low_progress_goals]) if low_progress_goals else "  None — all goals on track!"}
 
 Productivity Analytics & Historical Variance:
-- Task Estimation Accuracy Score: {analytics.get("accuracy_score", 100.0)}%
-- Avg task duration error: {analytics.get("average_variance", 0.0):+.1f} hours
+- Task Estimation Accuracy Score: {VarianceAnalyzer.format_score(analytics["accuracy_score"], "{}%")}
+- Avg task duration error: {VarianceAnalyzer.format_score(analytics["average_variance"], "{:+.1f} hours")}
 - Historical feedback / suggestions: {recs_str}
 - Weekly completion velocity: {analytics.get("weekly_velocity", 0.0)} tasks/week
 - Peak day: {analytics.get("peak_day", "N/A")}

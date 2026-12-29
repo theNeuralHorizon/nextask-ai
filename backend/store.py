@@ -347,22 +347,6 @@ def create_task(
 
 def update_task(task_id: str, updates: dict) -> dict | None:
     if task_id in _session().tasks:
-        # If task is being marked completed, auto-impute actual_hours_spent if missing
-        if (
-            updates.get("completed") is True
-            and not _session().tasks[task_id].get("completed", False)
-            and "actual_hours_spent" not in updates
-            and _session().tasks[task_id].get("actual_hours_spent") is None
-        ):
-            import random
-
-            est = _session().tasks[task_id].get("estimated_hours", 2.0)
-            # Deterministic random based on task title to keep tests repeatable
-            title = _session().tasks[task_id].get("title", "")
-            seed_val = sum(ord(c) for c in title)
-            random.seed(seed_val)
-            factor = random.uniform(0.8, 1.4)
-            updates["actual_hours_spent"] = round(est * factor, 2)
         _session().tasks[task_id].update(updates)
         return _session().tasks[task_id]
     return None
