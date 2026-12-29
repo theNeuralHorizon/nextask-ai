@@ -53,6 +53,7 @@ export default function App() {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [finishedTask, setFinishedTask] = useState<Task | null>(null);
 
   useEffect(() => {
     if (!notice) return;
@@ -235,12 +236,32 @@ export default function App() {
         method: "POST",
       });
       if (res.ok) {
+        // A second click reopens the task, and then there is nothing to ask.
+        const { completed } = await res.json();
+        setFinishedTask((completed && tasks.find((t) => t.id === id)) || null);
         await refreshAll();
       }
     } catch (e) {
       console.error("Failed to complete task:", e);
     } finally {
       setIsThinking(false);
+    }
+  };
+
+  const handleRecordHours = async (hours: number) => {
+    if (!finishedTask) return;
+    try {
+      const res = await apiFetch(`/api/tasks/${finishedTask.id}/hours`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hours }),
+      });
+      if (!res.ok) throw new Error(`The backend answered ${res.status}`);
+      setNotice(`Saved: ${hours}h spent, ${finishedTask.estimatedHours}h planned.`);
+      setFinishedTask(null);
+    } catch (e) {
+      console.error("Failed to record the hours:", e);
+      setNotice("The hours were not saved. Please try again.");
     }
   };
 
@@ -499,6 +520,9 @@ export default function App() {
             <TaskList
               tasks={tasks}
               onCompleteTask={handleCompleteTask}
+              finishedTask={finishedTask}
+              onRecordHours={handleRecordHours}
+              onSkipHours={() => setFinishedTask(null)}
               onAddTask={handleAddTask}
               onFocusTask={(task) => setFocus({ task, minutes: 25 })}
             />
